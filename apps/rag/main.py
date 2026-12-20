@@ -6,13 +6,14 @@ Roles:
   POST /embed   — raw embeddings passthrough (debug/utility)
   GET  /health  — liveness + DB check
 """
+import hmac
 import os
 import logging
 from contextlib import asynccontextmanager
 
 import asyncpg
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
@@ -35,6 +36,15 @@ MAX_K = int(os.environ.get("MAX_SEARCH_RESULTS", "6"))
 RERANK_MODEL = os.environ.get("JINA_RERANK_MODEL", "jina-reranker-v2-base-multilingual")
 RERANK_CANDIDATES = int(os.environ.get("RERANK_CANDIDATES", "12"))
 SIM_THRESHOLD = float(os.environ.get("KNOWLEDGE_SIMILARITY_THRESHOLD", "0.2"))
+MAX_CONTENT_CHARS = int(os.environ.get("MAX_INGEST_CHARS", str(2_000_000)))
+MAX_CHUNKS = int(os.environ.get("MAX_INGEST_CHUNKS", "1500"))
+MAX_EMBED_TEXTS = int(os.environ.get("MAX_EMBED_TEXTS", "64"))
+
+# Shared secret between the API and this service. The service has direct access to every tenant's
+# knowledge, so it must never be reachable without it. Fail closed: with no token configured every
+# protected endpoint answers 503 (set RAG_ALLOW_UNAUTHENTICATED=true only for local development).
+INTERNAL_TOKEN = os.environ.get("RAG_INTERNAL_TOKEN", "")
+ALLOW_UNAUTHENTICATED = os.environ.get("RAG_ALLOW_UNAUTHENTICATED", "").lower() == "true"
 
 splitter = RecursiveCharacterTextSplitter(
     chunk_size=CHUNK_SIZE,
@@ -48,6 +58,23 @@ if CF_ID and CF_SECRET:
 if EMBED_API_KEY:
     _headers["Authorization"] = f"Bearer {EMBED_API_KEY}"
 
+if not INTERNAL_TOKEN:
+    log.warning(
+        "RAG_INTERNAL_TOKEN is not set: %s",
+        "UNAUTHENTICATED mode enabled (RAG_ALLOW_UNAUTHENTICATED=true)" if ALLOW_UNAUTHENTICATED
+        else "all protected endpoints will refuse requests (503)",
+    )
+
+
+async def require_internal_token(x_internal_token: str | None = Header(default=None)) -> None:
+    if not INTERNAL_TOKEN:
+        if ALLOW_UNAUTHENTICATED:
+            return
+        raise HTTPException(503, "service not configured: RAG_INTERNAL_TOKEN is missing")
+    if not x_internal_token or not hmac.compare_digest(x_internal_token.encode(), INTERNAL_TOKEN.encode()):
+        raise HTTPException(401, "invalid internal token")
+
+
 pool: asyncpg.Pool | None = None
 http: httpx.AsyncClient | None = None
 
@@ -55,7 +82,8 @@ http: httpx.AsyncClient | None = None
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global pool, http
-    pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=5)
+    # statement_cache_size=0: compatible with PgBouncer in transaction-pooling mode
+    pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=5, statement_cache_size=0)
     http = httpx.AsyncClient(timeout=httpx.Timeout(30.0), headers=_headers)
     yield
     await http.aclose()
@@ -67,19 +95,20 @@ app = FastAPI(title="bot-int RAG", lifespan=lifespan)
 
 class IngestReq(BaseModel):
     documentId: str
-    content: str = Field(min_length=1)
+    tenantId: str = Field(min_length=1, max_length=64)
+    content: str = Field(min_length=1, max_length=MAX_CONTENT_CHARS)
 
 
 class SearchReq(BaseModel):
-    tenantId: str
-    query: str
+    tenantId: str = Field(min_length=1, max_length=64)
+    query: str = Field(max_length=2000)
     agentId: str | None = None
     businessId: str | None = None
-    k: int = MAX_K
+    k: int = Field(default=MAX_K, ge=1, le=20)
 
 
 class EmbedReq(BaseModel):
-    texts: list[str]
+    texts: list[str] = Field(max_length=MAX_EMBED_TEXTS)
 
 
 async def embed(texts: list[str]) -> list[list[float] | None]:
@@ -100,7 +129,12 @@ async def embed(texts: list[str]) -> list[list[float] | None]:
                 )
                 r.raise_for_status()
                 vec = r.json()["embedding"]
-            out.append(vec if len(vec) == EMBEDDING_DIMS else vec)
+            if len(vec) != EMBEDDING_DIMS:
+                # A wrong-sized vector would fail at INSERT (or poison the index): treat as not embedded.
+                log.error("embedding has %d dims, expected %d (check EMBEDDING_DIMS / model)", len(vec), EMBEDDING_DIMS)
+                out.append(None)
+            else:
+                out.append(vec)
         except Exception as e:
             log.warning("embed failed: %s", e)
             out.append(None)
@@ -117,34 +151,45 @@ async def health():
     return {"status": "ok" if db == "ok" else "degraded", "database": db}
 
 
-@app.post("/ingest")
+@app.post("/ingest", dependencies=[Depends(require_internal_token)])
 async def ingest(req: IngestReq):
-    chunks = splitter.split_text(req.content)
-    if not chunks:
-        chunks = [req.content]
+    chunks = splitter.split_text(req.content) or [req.content]
+    if len(chunks) > MAX_CHUNKS:
+        raise HTTPException(413, f"document too large: {len(chunks)} chunks (max {MAX_CHUNKS})")
     vectors = await embed(chunks)
     async with pool.acquire() as conn:
-        await conn.execute('DELETE FROM knowledge_chunks WHERE "documentId" = $1', req.documentId)
-        for i, (chunk, vec) in enumerate(zip(chunks, vectors)):
-            row = await conn.fetchrow(
-                'INSERT INTO knowledge_chunks ("documentId", content, embedding, "chunkIndex")'
-                " VALUES ($1, $2, $3, $4) RETURNING id",
-                req.documentId, chunk,
-                str(vec) if vec else None, i,
+        async with conn.transaction():
+            # The document must belong to the tenant the caller claims: never write chunks for
+            # (or wipe the chunks of) another tenant's document.
+            owned = await conn.fetchval(
+                'SELECT 1 FROM knowledge_documents WHERE id = $1 AND "tenantId" = $2',
+                req.documentId, req.tenantId,
             )
-            if vec:
+            if not owned:
+                raise HTTPException(404, "document not found for this tenant")
+            await conn.execute('DELETE FROM knowledge_chunks WHERE "documentId" = $1', req.documentId)
+            for i, (chunk, vec) in enumerate(zip(chunks, vectors)):
+                vec_text = "[" + ",".join(str(x) for x in vec) + "]" if vec else None
                 await conn.execute(
-                    "UPDATE knowledge_chunks SET embedding_vector = $1::vector WHERE id = $2",
-                    "[" + ",".join(str(x) for x in vec) + "]", row["id"],
+                    'INSERT INTO knowledge_chunks ("documentId", content, embedding, "chunkIndex", embedding_vector)'
+                    " VALUES ($1, $2, $3, $4, $5::vector)",
+                    req.documentId, chunk, str(vec) if vec else None, i, vec_text,
                 )
     return {"documentId": req.documentId, "chunks": len(chunks), "embedded": sum(v is not None for v in vectors)}
 
 
-@app.post("/search")
+@app.post("/search", dependencies=[Depends(require_internal_token)])
 async def search(req: SearchReq):
     vec = (await embed([req.query]))[0]
-    k = min(req.k, 20)
-    scope = "(doc.shared = true OR (doc.scope = 'business' AND doc.\"businessId\" = $4) OR (doc.scope = 'agent' AND doc.\"agentId\" = $5))"
+    k = req.k
+    # Fail-closed isolation (DECISIONS.md): `shared` no longer crosses businesses. A shared document is
+    # visible only to agents of the SAME business (IS NOT DISTINCT FROM keeps legacy business-less
+    # tenants working), never to every business of the tenant.
+    scope = (
+        "((doc.shared = true AND doc.\"businessId\" IS NOT DISTINCT FROM $4::uuid)"
+        " OR (doc.scope = 'business' AND doc.\"businessId\" = $4::uuid)"
+        " OR (doc.scope = 'agent' AND doc.\"agentId\" = $5::uuid))"
+    )
     k_fetch = max(k, RERANK_CANDIDATES) if EMBED_BASE_URL else k
     async with pool.acquire() as conn:
         rows = await conn.fetch(
@@ -154,6 +199,7 @@ async def search(req: SearchReq):
                 FROM knowledge_chunks chunk
                 JOIN knowledge_documents doc ON chunk."documentId" = doc.id
                 WHERE doc."tenantId" = $1 AND chunk.embedding_vector IS NOT NULL AND {scope}
+                  AND 1 - (chunk.embedding_vector <=> $2::vector) >= {SIM_THRESHOLD}
                 ORDER BY chunk.embedding_vector <=> $2::vector LIMIT $6
             ),
             fts AS (
@@ -163,6 +209,7 @@ async def search(req: SearchReq):
                 FROM knowledge_chunks chunk
                 JOIN knowledge_documents doc ON chunk."documentId" = doc.id
                 WHERE doc."tenantId" = $1 AND {scope}
+                  AND to_tsvector('simple', chunk.content) @@ plainto_tsquery('simple', $3)
                 ORDER BY score DESC LIMIT $6
             ),
             fused AS (
@@ -213,7 +260,7 @@ async def search(req: SearchReq):
     return {"results": results}
 
 
-@app.post("/embed")
+@app.post("/embed", dependencies=[Depends(require_internal_token)])
 async def embed_endpoint(req: EmbedReq):
     vecs = await embed(req.texts)
     if any(v is None for v in vecs):

@@ -25,6 +25,9 @@ const similarityThreshold = (): number =>
 // Optional Python RAG microservice (apps/rag): when set, ingestion and search
 // are delegated over HTTP; local implementations below stay as fallback.
 const ragUrl = (): string | null => process.env.RAG_URL || null;
+// Shared secret expected by the RAG service (header X-Internal-Token).
+const ragHeaders = (): Record<string, string> =>
+  process.env.RAG_INTERNAL_TOKEN ? { 'X-Internal-Token': process.env.RAG_INTERNAL_TOKEN } : {};
 
 interface ScrapedPage {
   url: string;
@@ -487,7 +490,11 @@ export class KnowledgeService implements OnModuleInit {
     qb.andWhere(
       new Brackets((sub) => {
         sub
-          .where('doc.shared = true')
+          // `shared` stays inside its own business (DECISIONS.md fail-closed); IS NOT DISTINCT FROM keeps
+          // legacy business-less tenants working.
+          .where('(doc.shared = true AND doc.businessId IS NOT DISTINCT FROM CAST(:sharedBusinessId AS uuid))', {
+            sharedBusinessId: businessId || null,
+          })
           .orWhere('(doc.scope = :business AND doc.businessId = :businessId)', {
             business: KnowledgeScope.BUSINESS,
             businessId: businessId || '',
@@ -518,7 +525,7 @@ export class KnowledgeService implements OnModuleInit {
         const res = await axios.post(
           `${rag}/search`,
           { tenantId, query, agentId: agentId || '', businessId: businessId || '', k: MAX_SEARCH_RESULTS },
-          { timeout: 30000 },
+          { timeout: 30000, headers: ragHeaders() },
         );
         const results: any[] = res.data?.results || [];
         if (results.length > 0) {
@@ -601,7 +608,7 @@ export class KnowledgeService implements OnModuleInit {
     const rag = ragUrl();
     if (rag) {
       try {
-        await axios.post(`${rag}/ingest`, { documentId, content }, { timeout: 120000 });
+        await axios.post(`${rag}/ingest`, { documentId, tenantId, content }, { timeout: 120000, headers: ragHeaders() });
         return;
       } catch (error: any) {
         this.logger.warn(`RAG ingest failed for doc ${documentId}, falling back to local`, error?.message);
