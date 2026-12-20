@@ -9,15 +9,33 @@ export const EMBED_SCRIPT = `
   var position = currentScript.getAttribute('data-position') || 'bottom-right';
   var primaryColor = currentScript.getAttribute('data-color') || '#4f46e5';
   var title = currentScript.getAttribute('data-title') || 'Chat IA';
-  var apiUrl = currentScript.getAttribute('data-api') || 'http://localhost:3001/api';
+  var apiUrl = currentScript.getAttribute('data-api') || (currentScript.src ? currentScript.src.replace(/\\/widget\\/[^\\/?#]*([?#].*)?$/, '') : 'http://localhost:3001/api');
 
   if (!agentId) { console.error('Widget: data-agent attribute required'); return; }
 
   var isOpen = false;
-  var visitorId = localStorage.getItem('stiamond_visitor_id');
+  // Storage can throw (Safari private mode, blocked cookies, sandboxed iframes): never let it kill the widget.
+  function store(kind, key, value) {
+    try {
+      var st = kind === 'session' ? window.sessionStorage : window.localStorage;
+      if (value === undefined) return st.getItem(key);
+      st.setItem(key, value);
+    } catch (e) { return null; }
+    return null;
+  }
+  function newVisitorId() {
+    var c = window.crypto;
+    if (c && c.randomUUID) return 'v_' + c.randomUUID();
+    if (c && c.getRandomValues) {
+      var a = new Uint32Array(4); c.getRandomValues(a);
+      return 'v_' + Array.prototype.map.call(a, function(n) { return n.toString(36); }).join('');
+    }
+    return 'v_' + Math.random().toString(36).substr(2, 9) + Date.now().toString(36);
+  }
+  var visitorId = store('local', 'stiamond_visitor_id');
   if (!visitorId) {
-    visitorId = 'v_' + Math.random().toString(36).substr(2, 9) + Date.now().toString(36);
-    localStorage.setItem('stiamond_visitor_id', visitorId);
+    visitorId = newVisitorId();
+    store('local', 'stiamond_visitor_id', visitorId);
   }
 
   var messages = [];
@@ -374,7 +392,7 @@ export const EMBED_SCRIPT = `
       .then(function(r) { return r.json(); })
       .then(function(survey) {
         if (!survey || !survey.id || !survey.isActive) return;
-        if (sessionStorage.getItem('stiamond_survey_' + survey.id)) return;
+        if (store('session', 'stiamond_survey_' + survey.id)) return;
         
         // Page-based targeting
         if (survey.triggerConfig && survey.triggerConfig.showOnPages && survey.triggerConfig.showOnPages.length > 0) {
@@ -545,7 +563,7 @@ export const EMBED_SCRIPT = `
       })
       .then(function(r) { return r.json(); })
       .then(function() {
-        sessionStorage.setItem('stiamond_survey_' + survey.id, '1');
+        store('session', 'stiamond_survey_' + survey.id, '1');
         surveyDiv.innerHTML = '<div style="text-align:center;padding:12px;color:' + primaryColor + ';font-size:13px;">Merci pour vos reponses !</div>';
         surveyShown = true;
       })
@@ -572,7 +590,8 @@ export const EMBED_SCRIPT = `
 
     document.getElementById('stiamond-close').onclick = toggleChat;
     document.getElementById('stiamond-send').onclick = sendMessage;
-    document.getElementById('stiamond-input').addEventListener('keypress', function(e) {
+    document.getElementById('stiamond-input').addEventListener('keydown', function(e) {
+      if (e.isComposing || e.keyCode === 229) return; // IME composition: Enter confirms the text, not a send
       if (e.key === 'Enter') sendMessage();
     });
   }

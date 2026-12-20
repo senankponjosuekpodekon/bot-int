@@ -6,6 +6,8 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagg
 import { KnowledgeService } from './knowledge.service';
 import { SiteScraperService } from './site-scraper.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard, Roles } from '../auth/guards/roles.guard';
+import { UserRole } from '../auth/user.entity';
 import { CreateTextDocumentDto } from './dto/create-text-document.dto';
 import { PaginationDto } from '../../common/pagination.dto';
 
@@ -42,7 +44,7 @@ class SearchCompanyDto {
 
 @ApiTags('knowledge')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('knowledge')
 export class KnowledgeController {
   constructor(
@@ -51,6 +53,8 @@ export class KnowledgeController {
   ) {}
 
   @Post('text')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Add text document to knowledge base' })
   @ApiResponse({ status: 201, description: 'Document created' })
   addText(@Request() req, @Body() dto: CreateTextDocumentDto) {
@@ -58,6 +62,8 @@ export class KnowledgeController {
   }
 
   @Post('upload')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Upload file to knowledge base (PDF, DOCX, or text)' })
   @ApiResponse({ status: 201, description: 'File uploaded and processed' })
   @ApiResponse({ status: 400, description: 'No file provided' })
@@ -85,6 +91,8 @@ export class KnowledgeController {
   }
 
   @Post('url')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Import content from URL' })
   @ApiResponse({ status: 201, description: 'URL content imported' })
   importUrl(@Request() req, @Body() dto: ImportUrlDto) {
@@ -92,6 +100,8 @@ export class KnowledgeController {
   }
 
   @Post('url-async')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Import content from URL (async)' })
   @ApiResponse({ status: 201, description: 'Import job started' })
   importUrlAsync(@Request() req, @Body() dto: ImportUrlDto) {
@@ -99,6 +109,8 @@ export class KnowledgeController {
   }
 
   @Post('search-company')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Search for company information' })
   @ApiResponse({ status: 200, description: 'Company search results' })
   searchCompany(@Request() req, @Body() dto: SearchCompanyDto) {
@@ -106,6 +118,8 @@ export class KnowledgeController {
   }
 
   @Post('scrape-site')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Scrape a full site' })
   @ApiResponse({ status: 200, description: 'Site scraped successfully' })
   scrapeSite(@Request() req, @Body() dto: ImportUrlDto) {
@@ -127,6 +141,8 @@ export class KnowledgeController {
   }
 
   @Delete(':id')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Delete knowledge document' })
   @ApiResponse({ status: 200, description: 'Document deleted' })
   remove(@Request() req, @Param('id') id: string) {

@@ -228,8 +228,19 @@ export class QuotesService {
   }
 
   private async generateQuoteNumber(tenantId: string): Promise<string> {
-    const count = await this.quoteRepo.count({ where: { tenantId } });
+    // Highest existing sequence for this tenant/year (a count would reuse numbers after a delete).
+    // Concurrent creates are still protected by UNIQUE (tenantId, quoteNumber).
     const year = new Date().getFullYear();
-    return `DEV-${year}-${String(count + 1).padStart(4, '0')}`;
+    const prefix = `DEV-${year}-`;
+    const last = await this.quoteRepo
+      .createQueryBuilder('q')
+      .select('q.quoteNumber', 'quoteNumber')
+      .where('q.tenantId = :tenantId', { tenantId })
+      .andWhere('q.quoteNumber LIKE :like', { like: `${prefix}%` })
+      .orderBy('q.quoteNumber', 'DESC')
+      .limit(1)
+      .getRawOne<{ quoteNumber: string }>();
+    const lastSeq = last ? parseInt(last.quoteNumber.slice(prefix.length), 10) || 0 : 0;
+    return `${prefix}${String(lastSeq + 1).padStart(4, '0')}`;
   }
 }

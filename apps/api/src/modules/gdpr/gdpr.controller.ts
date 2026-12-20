@@ -15,6 +15,8 @@ export class GdprController {
   constructor(private readonly gdprService: GdprService) {}
 
   @Get('export')
+
+  @Roles(UserRole.ADMIN)
   @ApiOperation({ summary: 'Export all tenant data as JSON (GDPR Article 20 — data portability)' })
   @ApiResponse({ status: 200, description: 'JSON file with all tenant data' })
   async exportData(@Request() req, @Res() res: Response) {

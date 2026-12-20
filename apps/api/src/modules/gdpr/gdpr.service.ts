@@ -1,6 +1,7 @@
+import { eraseTenantRows } from '../../common/tenant-erasure';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { AuditLog, AuditAction } from './audit-log.entity';
 import { User } from '../auth/user.entity';
 import { Agent } from '../agents/agent.entity';
@@ -52,6 +53,7 @@ export class GdprService {
     private readonly apiKeyRepo: Repository<ApiKey>,
     @InjectRepository(Integration)
     private readonly integrationRepo: Repository<Integration>,
+    private readonly dataSource: DataSource,
   ) {}
 
   async exportTenantData(tenantId: string): Promise<Record<string, any>> {
@@ -111,46 +113,8 @@ export class GdprService {
   }
 
   async deleteTenantData(tenantId: string): Promise<{ success: boolean; deletedCounts: Record<string, number> }> {
-    const counts: Record<string, number> = {};
-
-    const tables: [string, Repository<any> | { delete: (criteria: any) => Promise<{ affected?: number }> }][] = [
-      ['auditLogs', this.auditRepo],
-      ['apiKeys', this.apiKeyRepo],
-      ['integrations', this.integrationRepo],
-      ['subscriptions', this.subRepo],
-      ['feedback', this.feedbackRepo],
-      ['agentWorkflows', this.workflowRepo],
-      ['agentMemories', this.memoryRepo],
-      ['quotes', this.quoteRepo],
-      ['products', this.productRepo],
-      ['knowledgeDocuments', this.docRepo],
-      ['leads', this.leadRepo],
-      ['messages', {
-        delete: async () => {
-          const result = await this.msgRepo
-            .createQueryBuilder('msg')
-            .innerJoin('msg.conversation', 'conv')
-            .where('conv.tenantId = :tenantId', { tenantId })
-            .delete()
-            .execute();
-          return { affected: result.affected };
-        },
-      }],
-      ['conversations', this.convRepo],
-      ['agents', this.agentRepo],
-      ['users', this.userRepo],
-    ];
-
-    for (const [name, repo] of tables) {
-      if (name === 'messages') {
-        const result = await (repo as any).delete({});
-        counts[name] = result.affected || 0;
-      } else {
-        const result = await (repo as Repository<any>).delete({ tenantId });
-        counts[name] = result.affected || 0;
-      }
-    }
-
+    // One transaction: either everything is erased or nothing is (no half-deleted tenant).
+    const counts = await this.dataSource.transaction((em) => eraseTenantRows(em, tenantId));
     this.logger.log(`Tenant ${tenantId} data deleted: ${JSON.stringify(counts)}`);
     return { success: true, deletedCounts: counts };
   }

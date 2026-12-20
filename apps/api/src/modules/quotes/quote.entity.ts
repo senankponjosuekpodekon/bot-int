@@ -14,6 +14,7 @@ export type QuoteStatus = 'draft' | 'sent' | 'accepted' | 'rejected' | 'expired'
 
 @Entity('quotes')
 @Index(['tenantId', 'businessId'])
+@Index('UQ_quotes_tenant_number', ['tenantId', 'quoteNumber'], { unique: true })
 export class Quote {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -31,7 +32,7 @@ export class Quote {
   @Column({ nullable: true })
   leadId: string;
 
-  @Column({ unique: true })
+  @Column()
   quoteNumber: string;
 
   @Column({ type: 'varchar', length: 20, default: 'draft' })

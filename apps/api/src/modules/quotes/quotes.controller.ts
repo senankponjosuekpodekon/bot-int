@@ -4,6 +4,8 @@ import { IsString, IsNotEmpty, IsOptional, IsArray, IsNumber, IsObject } from 'c
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { QuotesService } from './quotes.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard, Roles } from '../auth/guards/roles.guard';
+import { UserRole } from '../auth/user.entity';
 import type { Response } from 'express';;
 import * as fs from 'fs';
 
@@ -37,7 +39,7 @@ class UpdateStatusDto {
 
 @ApiTags('quotes')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('quotes')
 export class QuotesController {
   constructor(private readonly service: QuotesService) {}
@@ -57,6 +59,8 @@ export class QuotesController {
   }
 
   @Post()
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Create a new quote' })
   @ApiResponse({ status: 201, description: 'Quote created' })
   create(@Request() req, @Body() dto: CreateQuoteDto) {
@@ -64,6 +68,8 @@ export class QuotesController {
   }
 
   @Post('from-flow')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Create quote from flow responses' })
   @ApiResponse({ status: 201, description: 'Quote created from flow' })
   createFromFlow(@Request() req, @Body() dto: CreateFromFlowDto) {
@@ -71,6 +77,8 @@ export class QuotesController {
   }
 
   @Patch(':id/status')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Update quote status' })
   @ApiResponse({ status: 200, description: 'Status updated' })
   updateStatus(@Request() req, @Param('id') id: string, @Body() dto: UpdateStatusDto) {
@@ -78,6 +86,8 @@ export class QuotesController {
   }
 
   @Delete(':id')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Delete quote by ID' })
   @ApiResponse({ status: 200, description: 'Quote deleted' })
   remove(@Request() req, @Param('id') id: string) {

@@ -2,6 +2,8 @@ import { Request } from '@nestjs/common';
 import { Body, Controller, Get, Post, Delete, UseGuards, Param } from '@nestjs/common';;
 import { ApiKeyService } from './api-key.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard, Roles } from '../auth/guards/roles.guard';
+import { UserRole } from '../auth/user.entity';
 import { IsString, MinLength, IsArray, IsOptional } from 'class-validator';
 
 class CreateApiKeyDto {
@@ -14,7 +16,8 @@ class CreateApiKeyDto {
   scopes?: string[];
 }
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(UserRole.ADMIN)
 @Controller('api-keys')
 export class ApiKeyController {
   constructor(private readonly apiKeyService: ApiKeyService) {}
