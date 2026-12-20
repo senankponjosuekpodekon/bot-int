@@ -1,3 +1,5 @@
+import { Optional } from '@nestjs/common';
+import { CronLockService, CronLocked } from '../../common/cron-lock';
 import { csvCell } from '../../common/csv';
 import { Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -19,6 +21,7 @@ export class SurveysService {
     private readonly responseRepo: Repository<SurveyResponse>,
     private readonly leadsService: LeadsService,
     private readonly integrationsService: IntegrationsService,
+    @Optional() private readonly cronLock?: CronLockService,
   ) {}
 
   async create(tenantId: string, data: Partial<Survey>): Promise<Survey> {
@@ -315,6 +318,7 @@ export class SurveysService {
   }
 
   @Cron('0 9 * * *')
+  @CronLocked('surveys.reminders')
   async sendReminderEmails(): Promise<void> {
     this.logger.log('Checking for survey reminder emails...');
 
@@ -324,8 +328,10 @@ export class SurveysService {
 
     for (const survey of postPurchaseSurveys) {
       // Find responses from 3 days ago
+      // One-day window aligned with the daily schedule: each response is reminded exactly once
+      // (the previous 1-3 day window reminded the same lead on two consecutive runs).
       const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
-      const oneDayAgo = new Date(Date.now() - 1 * 24 * 60 * 60 * 1000);
+      const oneDayAgo = new Date(Date.now() - 4 * 24 * 60 * 60 * 1000);
 
       const oldResponses = await this.responseRepo
         .createQueryBuilder('r')

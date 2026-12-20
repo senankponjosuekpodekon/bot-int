@@ -1,3 +1,4 @@
+import { CronLockModule } from './common/cron-lock';
 import { Module, MiddlewareConsumer, NestModule } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule, TypeOrmModuleOptions } from '@nestjs/typeorm';
@@ -56,7 +57,11 @@ import { MetricsModule } from './common/metrics.module';
           ...(databaseUrl
             ? {
                 url: databaseUrl,
-                ssl: databaseUrl.includes('sslmode=require') ? { rejectUnauthorized: false } : undefined,
+                // sslmode=require: verify the server certificate by default (Neon et al. present valid
+                // ones). Opt out only for a provider with a self-signed cert: DB_SSL_REJECT_UNAUTHORIZED=false.
+                ssl: databaseUrl.includes('sslmode=require')
+                  ? { rejectUnauthorized: config.get('DB_SSL_REJECT_UNAUTHORIZED', 'true') !== 'false' }
+                  : undefined,
               }
             : {
                 host: config.get<string>('DB_HOST', 'localhost'),
@@ -67,14 +72,16 @@ import { MetricsModule } from './common/metrics.module';
               }),
           entities: [__dirname + '/**/*.entity{.ts,.js}'],
           migrations: [__dirname + '/migrations/*{.ts,.js}'],
-          migrationsRun: config.get('NODE_ENV') === 'production' && config.get('DB_SYNC') !== 'true',
-          // synchronize must NEVER be possible in production — schema drift/drops risk.
-          synchronize: config.get('NODE_ENV') !== 'production' && config.get('DB_SYNC') !== 'false',
+          // DB_SYNC is honoured ONLY outside production. In production the schema is managed by
+          // migrations exclusively (a copied `.env` with DB_SYNC=true used to disable them silently).
+          migrationsRun: config.get('NODE_ENV') === 'production' || config.get('DB_SYNC') !== 'true',
+          synchronize: config.get('NODE_ENV') !== 'production' && config.get('DB_SYNC') === 'true',
           logging: config.get('NODE_ENV') === 'development',
           poolSize: config.get<number>('DB_POOL_SIZE', 10),
           extra: {
             max: config.get<number>('DB_POOL_SIZE', 10),
             connectionTimeoutMillis: 10000,
+            idleTimeoutMillis: 30000,
           },
         };
       },
@@ -104,6 +111,7 @@ import { MetricsModule } from './common/metrics.module';
     WebhooksModule,
     ChannelsModule,
     GdprModule,
+    CronLockModule,
     QueueModule,
     MarketplaceModule,
   ],

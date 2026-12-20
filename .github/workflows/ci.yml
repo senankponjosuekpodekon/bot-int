@@ -40,6 +40,7 @@ jobs:
           - 11434:11434
     env:
       NODE_ENV: test
+      DB_SYNC: 'true' # test DBs are built by schema sync (DB_SYNC is ignored in production)
       DB_HOST: localhost
       DB_PORT: 5432
       DB_USER: postgres
@@ -97,6 +98,7 @@ jobs:
           - 11434:11434
     env:
       NODE_ENV: test
+      DB_SYNC: 'true' # test DBs are built by schema sync (DB_SYNC is ignored in production)
       DB_HOST: localhost
       DB_PORT: 5432
       DB_USER: postgres

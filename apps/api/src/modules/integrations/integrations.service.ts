@@ -7,7 +7,11 @@ import { Integration } from './integration.entity';
 import axios from 'axios';
 import { CryptoService } from '../../common/crypto.service';
 
-const SENSITIVE_CONFIG_KEYS = ['secretKey', 'accessToken', 'apiKey', 'botToken', 'authToken', 'verifyToken', 'appSecret', 'webhookSecret', 'inboundSecret'];
+// Deny-by-default: any credential-looking key is encrypted (this also covers keys added later, e.g.
+// WooCommerce consumerKey/consumerSecret). Identifiers we query on or must read in clear are excluded.
+const PUBLIC_CONFIG_KEYS = new Set(['phoneNumberId', 'wabaId', 'adminEmail', 'adminPhone', 'fromEmail', 'fromName', 'shopDomain', 'publishableKey', 'publicKey', 'siteKey']);
+const isSensitiveKey = (key: string): boolean =>
+  !PUBLIC_CONFIG_KEYS.has(key) && /(secret|token|password|passphrase|credential|key)$/i.test(key);
 const MASKED_VALUE = '********';
 
 @Injectable()
@@ -29,7 +33,7 @@ export class IntegrationsService {
     if (!config || typeof config !== 'object') return config;
     const encrypted: Record<string, any> = {};
     for (const [key, value] of Object.entries(config)) {
-      if (SENSITIVE_CONFIG_KEYS.includes(key) && typeof value === 'string') {
+      if (isSensitiveKey(key) && typeof value === 'string') {
         encrypted[key] = this.crypto.isEncrypted(value) || value === MASKED_VALUE ? value : this.crypto.encrypt(value);
       } else if (typeof value === 'object' && value !== null) {
         encrypted[key] = this.encryptConfig(value);
@@ -44,7 +48,7 @@ export class IntegrationsService {
     if (!config || typeof config !== 'object') return config;
     const decrypted: Record<string, any> = {};
     for (const [key, value] of Object.entries(config)) {
-      if (SENSITIVE_CONFIG_KEYS.includes(key) && typeof value === 'string' && this.crypto.isEncrypted(value)) {
+      if (isSensitiveKey(key) && typeof value === 'string' && this.crypto.isEncrypted(value)) {
         try {
           decrypted[key] = this.crypto.decrypt(value);
         } catch {
@@ -72,7 +76,7 @@ export class IntegrationsService {
     if (!config || typeof config !== 'object') return config;
     const masked: Record<string, any> = {};
     for (const [key, value] of Object.entries(config)) {
-      if (SENSITIVE_CONFIG_KEYS.includes(key) && typeof value === 'string' && value) {
+      if (isSensitiveKey(key) && typeof value === 'string' && value) {
         masked[key] = MASKED_VALUE;
       } else if (typeof value === 'object' && value !== null) {
         masked[key] = this.maskConfig(value);
@@ -136,7 +140,7 @@ export class IntegrationsService {
     if (!config || typeof config !== 'object') return config;
     const cleaned: Record<string, any> = {};
     for (const [key, value] of Object.entries(config)) {
-      if (SENSITIVE_CONFIG_KEYS.includes(key) && value === MASKED_VALUE) {
+      if (isSensitiveKey(key) && value === MASKED_VALUE) {
         continue; // client sent back the masked placeholder — keep the stored secret
       }
       cleaned[key] = typeof value === 'object' && value !== null ? this.stripMaskedConfig(value) : value;
