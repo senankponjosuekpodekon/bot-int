@@ -1,3 +1,4 @@
+import { csvCell } from '../../common/csv';
 import { Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -293,20 +294,19 @@ export class SurveysService {
       order: { createdAt: 'DESC' },
     });
 
-    const headers = ['Response ID', 'Date', 'Lead ID', 'Visitor ID', 'Source', ...survey.questions.map((q) => q.label)];
+    const headers = ['Response ID', 'Date', 'Lead ID', 'Visitor ID', 'Source', ...survey.questions.map((q) => q.label)].map(csvCell);
     const rows = [headers.join(',')];
 
     for (const resp of responses) {
       const dateStr = resp.createdAt.toISOString();
-      const values = [resp.id, dateStr, resp.leadId || '', resp.visitorId || '', resp.source || ''];
+      const values = [resp.id, dateStr, resp.leadId || '', resp.visitorId || '', resp.source || ''].map(csvCell);
       for (const q of survey.questions) {
         const answer = resp.answers.find((a) => a.questionId === q.id);
         let val = '';
         if (answer) {
           val = Array.isArray(answer.value) ? answer.value.join('; ') : String(answer.value);
         }
-        val = `"${val.replace(/"/g, '""')}"`;
-        values.push(val);
+        values.push(csvCell(val));
       }
       rows.push(values.join(','));
     }

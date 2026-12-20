@@ -8,6 +8,7 @@ import { Conversation, ConversationChannel } from '../chat/conversation.entity';
 import { Message } from '../chat/message.entity';
 import { FlowsService } from '../flows/flows.service';
 import { ConfigService } from '@nestjs/config';
+import { assertPublicVisitorId } from './visitor-id';
 
 @Injectable()
 export class WidgetService {
@@ -128,6 +129,7 @@ export class WidgetService {
   // Resolves /widget/history/:id where :id may be a conversationId or an agentId.
   async resolvePublicHistory(id: string, visitorId?: string): Promise<any[]> {
     if (visitorId) {
+      assertPublicVisitorId(visitorId);
       const conversation = await this.convRepo.findOne({ where: { id, visitorId } });
       if (conversation) {
         return this.msgRepo.find({
@@ -149,6 +151,7 @@ export class WidgetService {
     referrerUrl?: string,
     landingPageUrl?: string,
   ): Promise<{ reply: string; conversationId: string; leadId?: string; flow?: any }> {
+    assertPublicVisitorId(visitorId);
     const agent = await this.agentRepo.findOne({ where: { id: agentId, isActive: true } });
     if (!agent) throw new NotFoundException('Agent not found');
 

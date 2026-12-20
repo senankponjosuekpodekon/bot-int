@@ -1,3 +1,4 @@
+import { csvCell } from '../../common/csv';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -115,17 +116,17 @@ export class LeadsService {
     const headers = ['id', 'name', 'email', 'phone', 'company', 'status', 'score', 'source', 'tags', 'notes', 'createdAt'];
     const rows = leads.map((l) => {
       return [
-        l.id,
-        `"${(l.name || '').replace(/"/g, '""')}"`,
-        `"${(l.email || '').replace(/"/g, '""')}"`,
-        `"${(l.phone || '').replace(/"/g, '""')}"`,
-        `"${(l.company || '').replace(/"/g, '""')}"`,
-        l.status,
-        l.score,
-        `"${(l.source || '').replace(/"/g, '""')}"`,
-        `"${(l.tags || []).join('; ')}"`,
-        `"${(l.notes || '').replace(/"/g, '""')}"`,
-        l.createdAt?.toISOString() || '',
+        csvCell(l.id),
+        csvCell(l.name),
+        csvCell(l.email),
+        csvCell(l.phone),
+        csvCell(l.company),
+        csvCell(l.status),
+        csvCell(l.score),
+        csvCell(l.source),
+        csvCell((l.tags || []).join('; ')),
+        csvCell(l.notes),
+        csvCell(l.createdAt?.toISOString() || ''),
       ].join(',');
     });
     return [headers.join(','), ...rows].join('\n');

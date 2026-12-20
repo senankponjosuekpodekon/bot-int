@@ -142,12 +142,14 @@ export class QuotesService {
   }
 
   async generatePdf(quote: Quote): Promise<string> {
-    const uploadsDir = path.join(process.cwd(), 'uploads', 'quotes');
+    // Namespaced by tenant and keyed by quote id: quote numbers restart at 0001 per tenant,
+    // so a number-based filename let two tenants overwrite each other's PDF.
+    const uploadsDir = path.join(process.cwd(), 'uploads', 'quotes', quote.tenantId);
     if (!fs.existsSync(uploadsDir)) {
       fs.mkdirSync(uploadsDir, { recursive: true });
     }
 
-    const filePath = path.join(uploadsDir, `${quote.quoteNumber}.pdf`);
+    const filePath = path.join(uploadsDir, `${quote.id}.pdf`);
     const doc = new PDFDocument({ margin: 50 });
     const stream = fs.createWriteStream(filePath);
     doc.pipe(stream);

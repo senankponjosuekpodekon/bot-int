@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Brackets, Repository } from 'typeorm';
 import { Lead, LeadStatus } from '../leads/lead.entity';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { Conversation } from '../chat/conversation.entity';
@@ -94,7 +94,7 @@ Connectez-vous au dashboard pour le contacter rapidement.
         .createQueryBuilder('lead')
         .where('lead.status = :status', { status: LeadStatus.NEW })
         .andWhere('lead.email IS NOT NULL')
-        .andWhere("lead.metadata->>'nurtureStep' IS NULL OR lead.metadata->>'nurtureStep' = '0'")
+        .andWhere(new Brackets((qb) => qb.where("lead.metadata->>'nurtureStep' IS NULL").orWhere("lead.metadata->>'nurtureStep' = '0'")))
         .andWhere('lead.createdAt < :date', { date: new Date(Date.now() - 24 * 60 * 60 * 1000) })
         .take(50)
         .getMany();

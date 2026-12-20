@@ -147,7 +147,12 @@ export const EMBED_SCRIPT = `
         .replace(/__(.*?)__/g, '<b>$1</b>')
         .replace(/\\*(.*?)\\*/g, '<i>$1</i>')
         .replace(/_(.*?)_/g, '<i>$1</i>')
-        .replace(/\\[(.*?)\\]\\((.*?)\\)/g, '<a href=$2 target=_blank>$1</a>');
+        .replace(/\\[(.*?)\\]\\((.*?)\\)/g, function(m, label, url) {
+          // Model output is untrusted: only http(s)/mailto links, quoted attribute, no quote breakout.
+          url = url.trim();
+          if (!/^(https?:\\/\\/|mailto:)/i.test(url)) return label;
+          return '<a href="' + url.replace(/["'<>\\s]/g, encodeURIComponent) + '" target="_blank" rel="noopener noreferrer">' + label + '</a>';
+        });
     }
     var lines = text.split('\\n').filter(function(l) { return l.trim() !== ''; });
     if (lines.length > 1) {

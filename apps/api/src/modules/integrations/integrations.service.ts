@@ -170,7 +170,7 @@ export class IntegrationsService {
       throw new BadRequestException('META_APP_ID / META_APP_SECRET are not configured on the API');
     }
 
-    const { data } = await axios.get('https://graph.facebook.com/${this.graphVersion}/oauth/access_token', {
+    const { data } = await axios.get(`https://graph.facebook.com/${this.graphVersion}/oauth/access_token`, {
       params: { client_id: appId, client_secret: appSecret, code: params.code },
     });
     const accessToken = data?.access_token;
@@ -201,10 +201,11 @@ export class IntegrationsService {
   }
 
   async toggle(tenantId: string, type: string, enabled: boolean): Promise<Integration> {
+    // Update only the flag: saving the decrypted entity would write secrets back in plaintext.
+    const result = await this.repo.update({ tenantId, type }, { enabled });
+    if (!result.affected) throw new NotFoundException(`${type} integration not found`);
     const integration = await this.findByType(tenantId, type);
-    if (!integration) throw new NotFoundException(`${type} integration not found`);
-    integration.enabled = enabled;
-    return this.repo.save(integration);
+    return this.withMaskedConfig(integration as Integration) as Integration;
   }
 
   async remove(tenantId: string, type: string): Promise<void> {

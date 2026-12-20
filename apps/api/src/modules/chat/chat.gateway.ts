@@ -1,3 +1,4 @@
+import { assertPublicVisitorId } from '../widget/visitor-id';
 import {
   WebSocketGateway,
   WebSocketServer,
@@ -131,6 +132,16 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   ) {
     if (typeof data.message !== 'string' || !data.message.trim() || data.message.length > 4000) {
       return client.emit('error', { message: 'Invalid message' });
+    }
+    // visitorId is the only credential of a public visitor: it must be a real string.
+    // (An undefined value would be dropped by TypeORM's `where` and skip the ownership check.)
+    try {
+      assertPublicVisitorId(data.visitorId);
+    } catch {
+      return client.emit('error', { message: 'Invalid visitorId' });
+    }
+    if (data.conversationId !== undefined && typeof data.conversationId !== 'string') {
+      return client.emit('error', { message: 'Invalid conversationId' });
     }
     try {
       // Resolve the tenant server-side — never trust a client-supplied tenantId
