@@ -68,6 +68,7 @@ describe('BillingService', () => {
         plan: PlanType.GROWTH,
         status: SubscriptionStatus.ACTIVE,
         conversationsThisMonth: 100,
+        meteringResetAt: new Date(),
         trialEndsAt: null,
       } as any;
       mockSubRepo.findOne.mockResolvedValue(sub);
@@ -84,6 +85,7 @@ describe('BillingService', () => {
         plan: PlanType.FREE,
         status: SubscriptionStatus.FREE,
         conversationsThisMonth: 50,
+        meteringResetAt: new Date(),
         trialEndsAt: null,
       } as any;
       mockSubRepo.findOne.mockResolvedValue(sub);
@@ -99,6 +101,7 @@ describe('BillingService', () => {
         plan: PlanType.GROWTH,
         status: SubscriptionStatus.ACTIVE,
         conversationsThisMonth: 5000,
+        meteringResetAt: new Date(),
         trialEndsAt: null,
       } as any;
       mockSubRepo.findOne.mockResolvedValue(sub);
@@ -149,6 +152,44 @@ describe('BillingService', () => {
       expect(sub.status).toBe(SubscriptionStatus.ACTIVE);
       expect(sub.currentPeriodEnd).toEqual(new Date(1893456000 * 1000));
       expect(mockSubRepo.save).toHaveBeenCalledWith(sub);
+    });
+  });
+
+  describe('consumeQuota', () => {
+    const qbWith = (affected: number) => {
+      const qb: any = {};
+      for (const m of ['update', 'set', 'where', 'andWhere', 'setParameters']) qb[m] = jest.fn().mockReturnValue(qb);
+      qb.execute = jest.fn().mockResolvedValue({ affected });
+      mockSubRepo.createQueryBuilder.mockReturnValue(qb);
+      return qb;
+    };
+
+    it('free plan: conditional atomic update denies when the limit is reached', async () => {
+      mockSubRepo.findOne.mockResolvedValue({ tenantId: 't1', plan: PlanType.FREE, status: SubscriptionStatus.FREE, conversationsThisMonth: 999, meteringResetAt: new Date() } as any);
+      const qb = qbWith(0);
+      const r = await service.consumeQuota('t1');
+      expect(r.allowed).toBe(false);
+      expect(qb.andWhere).toHaveBeenCalledWith(expect.stringContaining('"conversationsThisMonth" < :limit'), expect.any(Object));
+    });
+
+    it('free plan: allows when the conditional update affects a row', async () => {
+      mockSubRepo.findOne.mockResolvedValue({ tenantId: 't1', plan: PlanType.FREE, status: SubscriptionStatus.FREE, conversationsThisMonth: 1, meteringResetAt: new Date() } as any);
+      qbWith(1);
+      expect((await service.consumeQuota('t1')).allowed).toBe(true);
+    });
+
+    it('denies canceled subscriptions without touching the counter', async () => {
+      mockSubRepo.findOne.mockResolvedValue({ tenantId: 't1', plan: PlanType.GROWTH, status: SubscriptionStatus.CANCELED } as any);
+      expect((await service.consumeQuota('t1')).allowed).toBe(false);
+      expect(mockSubRepo.createQueryBuilder).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('checkQuota across months', () => {
+    it('a free tenant at the limit last month is not locked out in a new month', async () => {
+      const old = new Date(); old.setUTCMonth(old.getUTCMonth() - 1);
+      mockSubRepo.findOne.mockResolvedValue({ tenantId: 't1', plan: PlanType.FREE, status: SubscriptionStatus.FREE, conversationsThisMonth: 100000, meteringResetAt: old } as any);
+      expect((await service.checkQuota('t1')).allowed).toBe(true);
     });
   });
 

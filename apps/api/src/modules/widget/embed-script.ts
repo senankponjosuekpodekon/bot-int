@@ -107,12 +107,22 @@ export const EMBED_SCRIPT = `
     bubble.style.cssText = 'position:fixed;' + (position.indexOf('left') >= 0 ? 'left:20px;' : 'right:20px;') + 'bottom:20px;width:60px;height:60px;border-radius:50%;background:' + primaryColor + ';cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,0.2);display:flex;align-items:center;justify-content:center;z-index:999999;transition:transform 0.2s;';
     bubble.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>';
     bubble.onclick = toggleChat;
+    bubble.setAttribute('role', 'button');
+    bubble.setAttribute('tabindex', '0');
+    bubble.setAttribute('aria-label', 'Ouvrir le chat');
+    bubble.setAttribute('aria-expanded', 'false');
+    bubble.setAttribute('aria-controls', 'stiamond-chat-window');
+    bubble.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleChat(); }
+    });
     return bubble;
   }
 
   function createChatWindow() {
     var win = document.createElement('div');
     win.id = 'stiamond-chat-window';
+    win.setAttribute('role', 'dialog');
+    win.setAttribute('aria-label', title);
     win.style.cssText = 'position:fixed;' + (position.indexOf('left') >= 0 ? 'left:20px;' : 'right:20px;') + 'bottom:90px;width:380px;max-width:calc(100vw - 40px);height:560px;max-height:calc(100vh - 120px);background:white;border-radius:16px;box-shadow:0 8px 32px rgba(0,0,0,0.15);display:none;flex-direction:column;z-index:999998;overflow:hidden;font-family:system-ui,-apple-system,sans-serif;';
 
     var header = document.createElement('div');
@@ -120,6 +130,8 @@ export const EMBED_SCRIPT = `
     header.innerHTML = '<div style="display:flex;align-items:center;gap:10px;"><div style="width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,0.2);display:flex;align-items:center;justify-content:center;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg></div><div><div style="font-weight:600;font-size:15px;">' + esc(title) + '</div><div style="font-size:11px;opacity:0.8;">En ligne</div></div></div>';
     var closeBtn = document.createElement('button');
     closeBtn.id = 'stiamond-close';
+    closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', 'Fermer le chat');
     closeBtn.style.cssText = 'background:none;border:none;color:white;cursor:pointer;padding:4px;';
     closeBtn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
     header.appendChild(closeBtn);
@@ -127,11 +139,16 @@ export const EMBED_SCRIPT = `
 
     var msgsDiv = document.createElement('div');
     msgsDiv.id = 'stiamond-messages';
+    msgsDiv.setAttribute('role', 'log');
+    msgsDiv.setAttribute('aria-live', 'polite');
+    msgsDiv.setAttribute('aria-label', 'Messages');
     msgsDiv.style.cssText = 'flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px;background:#f9fafb;';
     win.appendChild(msgsDiv);
 
     var typingDiv = document.createElement('div');
     typingDiv.id = 'stiamond-typing';
+    typingDiv.setAttribute('role', 'status');
+    typingDiv.setAttribute('aria-live', 'polite');
     typingDiv.style.cssText = 'display:none;padding:8px 16px;font-size:12px;color:#999;';
     typingDiv.textContent = "L'agent ecrit...";
     win.appendChild(typingDiv);
@@ -142,11 +159,14 @@ export const EMBED_SCRIPT = `
     var input = document.createElement('input');
     input.id = 'stiamond-input';
     input.type = 'text';
+    input.setAttribute('aria-label', 'Votre message');
     input.placeholder = 'Ecrivez votre message...';
     input.style.cssText = 'flex:1;padding:10px 14px;border:1px solid #ddd;border-radius:24px;font-size:14px;outline:none;';
 
     var sendBtn = document.createElement('button');
     sendBtn.id = 'stiamond-send';
+    sendBtn.type = 'button';
+    sendBtn.setAttribute('aria-label', 'Envoyer');
     sendBtn.style.cssText = 'background:' + primaryColor + ';border:none;border-radius:50%;width:40px;height:40px;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;';
     sendBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>';
 
@@ -312,8 +332,13 @@ export const EMBED_SCRIPT = `
 
       card.appendChild(info);
 
-      if (p.url) {
-        card.onclick = function() { window.open(p.url, '_blank'); };
+      if (p.url && /^https?:\\/\\//i.test(p.url)) {
+        card.onclick = function() { window.open(p.url, '_blank', 'noopener,noreferrer'); };
+        card.setAttribute('role', 'link');
+        card.setAttribute('tabindex', '0');
+        card.addEventListener('keydown', function(e) {
+          if (e.key === 'Enter') window.open(p.url, '_blank', 'noopener,noreferrer');
+        });
       }
 
       carouselDiv.appendChild(card);
@@ -327,6 +352,17 @@ export const EMBED_SCRIPT = `
     isOpen = !isOpen;
     var win = document.getElementById('stiamond-chat-window');
     if (win) win.style.display = isOpen ? 'flex' : 'none';
+    var bub = document.getElementById('stiamond-bubble');
+    if (bub) {
+      bub.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      bub.setAttribute('aria-label', isOpen ? 'Fermer le chat' : 'Ouvrir le chat');
+    }
+    if (isOpen) {
+      var inp = document.getElementById('stiamond-input');
+      if (inp) inp.focus();
+    } else if (bub) {
+      bub.focus();
+    }
     if (isOpen && messages.length === 0) loadHistory();
   }
 
@@ -589,6 +625,9 @@ export const EMBED_SCRIPT = `
     document.body.appendChild(win);
 
     document.getElementById('stiamond-close').onclick = toggleChat;
+    document.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape' && isOpen) toggleChat();
+    });
     document.getElementById('stiamond-send').onclick = sendMessage;
     document.getElementById('stiamond-input').addEventListener('keydown', function(e) {
       if (e.isComposing || e.keyCode === 229) return; // IME composition: Enter confirms the text, not a send

@@ -70,7 +70,7 @@ describe('ChatService', () => {
       noopService() as any, // integrationsService
       { getFlowForIntent: jest.fn().mockResolvedValue(null) } as any, // flowsService
       noopService() as any, // intelligenceService
-      { checkQuota: jest.fn().mockResolvedValue({ allowed: true }), incrementUsage: jest.fn().mockResolvedValue(undefined) } as any, // billingService
+      { consumeQuota: jest.fn().mockResolvedValue({ allowed: true }), checkQuota: jest.fn().mockResolvedValue({ allowed: true }), incrementUsage: jest.fn().mockResolvedValue(undefined) } as any, // billingService
       { detectRegion: jest.fn().mockResolvedValue('international'), buildSystemPrompt: jest.fn().mockImplementation((base: string) => base), getProfile: jest.fn() } as any, // regionsService
       webhookService as any,
       { recall: jest.fn().mockResolvedValue([]), recallAsContext: jest.fn().mockResolvedValue(null), extractAndStore: jest.fn().mockResolvedValue(undefined), remember: jest.fn().mockResolvedValue(undefined) } as any, // agentMemoryService
