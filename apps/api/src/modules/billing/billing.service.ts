@@ -155,7 +155,7 @@ export class BillingService {
     switch (event.type) {
       case 'checkout.session.completed': {
         const session = event.data.object;
-        const tenantId = session.customer_email || session.metadata?.tenantId;
+        const tenantId = session.client_reference_id || session.metadata?.tenantId;
         if (!tenantId) return;
         const sub = await this.subRepo.findOne({ where: { tenantId } });
         if (sub) {
