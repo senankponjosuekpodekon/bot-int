@@ -9,8 +9,9 @@ import { PDFParse } from 'pdf-parse';
 import * as mammoth from 'mammoth';
 import * as cheerio from 'cheerio';
 import axios from 'axios';
-import puppeteer, { Browser } from 'puppeteer';
-import { assertPublicHttpUrl } from '../../common/ssrf-guard';
+import puppeteer, { Browser, Page } from 'puppeteer';
+import { assertPublicHttpUrl, assertHostResolvesPublic, isPrivateHostname } from '../../common/ssrf-guard';
+import { safeHttp } from '../../common/safe-http';
 
 const CHUNK_SIZE = 800;
 const CHUNK_OVERLAP = 100;
@@ -278,6 +279,30 @@ export class KnowledgeService implements OnModuleInit {
     return result;
   }
 
+  /**
+   * SSRF guard for headless Chromium: every request the page makes (the document, redirects AND
+   * sub-resources/XHR) is checked; anything that is not public http(s) is aborted.
+   */
+  private async guardPage(page: Page): Promise<void> {
+    const verdicts = new Map<string, boolean>();
+    await page.setRequestInterception(true);
+    page.on('request', async (req) => {
+      try {
+        const u = new URL(req.url());
+        if (['data:', 'blob:', 'about:'].includes(u.protocol)) return void req.continue();
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return void req.abort('blockedbyclient');
+        let ok = verdicts.get(u.hostname);
+        if (ok === undefined) {
+          ok = await assertHostResolvesPublic(u.hostname).then(() => !isPrivateHostname(u.hostname), () => false);
+          verdicts.set(u.hostname, ok);
+        }
+        return void (ok ? req.continue() : req.abort('blockedbyclient'));
+      } catch {
+        try { await req.abort('blockedbyclient'); } catch { /* request already handled */ }
+      }
+    });
+  }
+
   private async webSearch(query: string): Promise<{ title: string; url: string }[]> {
     let browser: Browser | null = null;
     try {
@@ -286,6 +311,7 @@ export class KnowledgeService implements OnModuleInit {
         args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
       });
       const page = await browser.newPage();
+      await this.guardPage(page);
       await page.setUserAgent('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36');
       await page.goto(`https://duckduckgo.com/?q=${encodeURIComponent(query)}&ia=web`, { waitUntil: 'networkidle2', timeout: 20000 });
       await page.waitForSelector('body', { timeout: 5000 });
@@ -365,6 +391,7 @@ export class KnowledgeService implements OnModuleInit {
 
     try {
       const page = await browser.newPage();
+      await this.guardPage(page);
       await page.setUserAgent('Mozilla/5.0 (compatible; BotInt/1.0)');
 
       while (queue.length > 0 && results.length < maxPages) {
@@ -429,7 +456,7 @@ export class KnowledgeService implements OnModuleInit {
       visited.add(currentUrl);
 
       try {
-        const response = await axios.get(currentUrl, {
+        const response = await safeHttp.get(currentUrl, {
           timeout: 15000,
           headers: { 'User-Agent': 'Mozilla/5.0 (compatible; BotInt/1.0)' },
           maxContentLength: 5 * 1024 * 1024,

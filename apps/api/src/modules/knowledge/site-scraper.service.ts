@@ -1,8 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
-import axios from 'axios';
 import * as cheerio from 'cheerio';
 import { KnowledgeService } from './knowledge.service';
 import { assertPublicHttpUrl } from '../../common/ssrf-guard';
+import { safeHttp } from '../../common/safe-http';
 
 export interface ScrapedInfo {
   emails: string[];
@@ -81,7 +81,7 @@ export class SiteScraperService {
   }
 
   private async scrapePage(url: string): Promise<ScrapedInfo> {
-    const response = await axios.get(url, {
+    const response = await safeHttp.get(url, {
       timeout: 10000,
       headers: { 'User-Agent': 'Mozilla/5.0 (compatible; StiamondBot/1.0)' },
       maxRedirects: 5,
@@ -165,7 +165,7 @@ export class SiteScraperService {
 
   private async findInternalLinks(pageUrl: string, rootUrl: string): Promise<string[]> {
     try {
-      const response = await axios.get(pageUrl, {
+      const response = await safeHttp.get(pageUrl, {
         timeout: 10000,
         headers: { 'User-Agent': 'Mozilla/5.0 (compatible; StiamondBot/1.0)' },
       });

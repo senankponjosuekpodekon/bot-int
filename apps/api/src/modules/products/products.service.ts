@@ -8,6 +8,7 @@ import { Agent } from '../agents/agent.entity';
 import axios from 'axios';
 import * as cheerio from 'cheerio';
 import { assertPublicHttpUrl, isPrivateHostname } from '../../common/ssrf-guard';
+import { safeHttp } from '../../common/safe-http';
 
 @Injectable()
 export class ProductsService {
@@ -160,8 +161,11 @@ export class ProductsService {
   }
 
   async importFromShopify(tenantId: string, shopDomain: string, accessToken: string): Promise<{ imported: number; errors: number; created: number; updated: number }> {
-    if (!/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/.test(shopDomain) || isPrivateHostname(shopDomain)) {
-      throw new BadRequestException('Invalid shop domain');
+    // The Admin API lives on <shop>.myshopify.com. Pinning the suffix (not just "not private") means
+    // the access token can only ever be sent to Shopify, never to an attacker-chosen host.
+    shopDomain = shopDomain.trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(shopDomain) || isPrivateHostname(shopDomain)) {
+      throw new BadRequestException('Invalid shop domain (expected <shop>.myshopify.com)');
     }
     let created = 0;
     let updated = 0;
@@ -170,7 +174,7 @@ export class ProductsService {
 
     while (url) {
       try {
-        const response = await axios.get(url, {
+        const response = await safeHttp.get(url, {
           headers: { 'X-Shopify-Access-Token': accessToken },
           timeout: 30000,
         });
@@ -212,6 +216,15 @@ export class ProductsService {
         const linkHeader = response.headers['link'] || '';
         const nextMatch = linkHeader.match(/<([^>]+)>;\s*rel="next"/);
         url = nextMatch ? nextMatch[1] : null;
+        if (url) {
+          // Pagination links come from the response: follow them only on the same shop host over https,
+          // otherwise the X-Shopify-Access-Token header would be sent wherever the server points us.
+          let next: URL;
+          try { next = new URL(url); } catch { throw new Error('Shopify import: invalid pagination link'); }
+          if (next.protocol !== 'https:' || next.hostname.toLowerCase() !== shopDomain) {
+            throw new Error('Shopify import: pagination link points to a foreign host');
+          }
+        }
       } catch (err: any) {
         this.logger.error(`Shopify import failed: ${err?.message}`);
         throw new Error(`Shopify import failed: ${err?.message}`);
@@ -234,7 +247,7 @@ export class ProductsService {
 
     while (hasMore) {
       try {
-        const response = await axios.get(`${baseUrl}/wp-json/wc/v3/products`, {
+        const response = await safeHttp.get(`${baseUrl}/wp-json/wc/v3/products`, {
           params: { per_page: 100, page },
           auth: { username: consumerKey, password: consumerSecret },
           timeout: 30000,
@@ -250,7 +263,7 @@ export class ProductsService {
             const isVariable = item.type === 'variable' && Array.isArray(item.variations) && item.variations.length > 0;
             if (isVariable) {
               try {
-                const vResp = await axios.get(`${baseUrl}/wp-json/wc/v3/products/${item.id}/variations`, {
+                const vResp = await safeHttp.get(`${baseUrl}/wp-json/wc/v3/products/${item.id}/variations`, {
                   params: { per_page: 100 },
                   auth: { username: consumerKey, password: consumerSecret },
                   timeout: 30000,
@@ -386,7 +399,7 @@ export class ProductsService {
     const url = `https://${cleanDomain}/products.json?limit=250`;
 
     try {
-      const response = await axios.get(url, { timeout: 30000, headers: { 'User-Agent': 'Mozilla/5.0' } });
+      const response = await safeHttp.get(url, { timeout: 30000, headers: { 'User-Agent': 'Mozilla/5.0' } });
       const products = response.data.products || [];
 
       for (const item of products) {
@@ -732,16 +745,27 @@ export class ProductsService {
 
     try {
       const response = await this.fetchWithRetry(sitemapUrl, { timeout: 30000 });
+      // Everything listed inside a remote sitemap is attacker-controlled: keep only http(s) URLs on the
+      // SAME host as the sitemap the user gave us (the connect-time guard in safeHttp still applies).
+      const sitemapHost = new URL(sitemapUrl).hostname.toLowerCase();
+      const sameHost = (u: string): boolean => {
+        try {
+          const p = new URL(u);
+          return (p.protocol === 'https:' || p.protocol === 'http:') && p.hostname.toLowerCase() === sitemapHost;
+        } catch {
+          return false;
+        }
+      };
       const main = this.extractSitemapUrls(response.data);
-      const urls: string[] = [...main.urls];
-      const nestedSitemaps = [...main.nestedSitemaps];
+      const urls: string[] = main.urls.filter(sameHost);
+      const nestedSitemaps = main.nestedSitemaps.filter(sameHost);
 
       for (const smUrl of nestedSitemaps.slice(0, 5)) {
         try {
           const smResp = await this.fetchWithRetry(smUrl, { timeout: 20000 });
           const sub = this.extractSitemapUrls(smResp.data);
-          urls.push(...sub.urls);
-          nestedSitemaps.push(...sub.nestedSitemaps);
+          urls.push(...sub.urls.filter(sameHost));
+          nestedSitemaps.push(...sub.nestedSitemaps.filter(sameHost));
         } catch (err: any) {
           this.logger.warn(`Failed to fetch nested sitemap ${smUrl}: ${err?.message}`);
         }
@@ -890,7 +914,7 @@ export class ProductsService {
     let lastErr: any;
     for (let i = 0; i <= retries; i++) {
       try {
-        return await axios.get(url, { timeout: 20000, headers: { 'User-Agent': 'Mozilla/5.0' }, ...options });
+        return await safeHttp.get(url, { timeout: 20000, headers: { 'User-Agent': 'Mozilla/5.0' }, ...options });
       } catch (err: any) {
         lastErr = err;
         if (i < retries) await new Promise((r) => setTimeout(r, 500 * (i + 1)));
