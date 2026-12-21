@@ -19,7 +19,7 @@ const inline = (s: string) =>
     .replace(/_(.*?)_/g, '<em>$1</em>')
     .replace(/\[(.*?)\]\((.*?)\)/g, (_match, text, url) => {
       const raw = String(url).replace(/&amp;/g, '&').trim();
-      const safe = /^(https?:\/\/|mailto:|tel:|\/|#)/i.test(raw) ? String(url) : '#';
+      const safe = /^(https?:\/\/|mailto:|tel:|\/(?!\/|\\)|#)/i.test(raw) ? String(url) : '#';
       return `<a href="${safe}" target="_blank" rel="noopener noreferrer" class="text-primary-600 hover:underline">${text}</a>`;
     });
 

@@ -5,6 +5,7 @@ import { Send, Loader2, MessageCircle, ArrowLeft } from 'lucide-react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import Markdown from '@/components/Markdown';
 import { useTurnstile } from '@/lib/use-turnstile';
+import { safeHttpUrl } from '@/lib/safe-url';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
 
@@ -230,7 +231,7 @@ export default function PublicChatPage() {
                     {msg.products.map((p: any) => (
                       <a
                         key={p.id}
-                        href={p.productUrl || p.url || '#'}
+                        href={safeHttpUrl(p.productUrl || p.url)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="flex-shrink-0 w-32 bg-white rounded-lg border border-gray-200 overflow-hidden hover:shadow-md transition-shadow"

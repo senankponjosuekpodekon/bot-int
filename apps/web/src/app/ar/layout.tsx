@@ -10,15 +10,6 @@ export const metadata: Metadata = {
     'ذكاء اصطناعي محادثي', 'وكيل مبيعات ذكي', 'تتبع قمع التحويل', 'رعاية العملاء',
     'ذكاء اصطناعي متعدد القنوات', 'أتمتة الأعمال', 'CRM ذكي', 'وكيل مستقل',
   ],
-  alternates: {
-    canonical: '/ar',
-    languages: {
-      'en-US': '/',
-      'fr-FR': '/fr',
-      'de-DE': '/de',
-      'ar-AE': '/ar',
-    },
-  },
   openGraph: {
     type: 'website',
     locale: 'ar_AE',

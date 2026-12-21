@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { Send, Loader2, MessageCircle, Phone, Mail, MapPin, Clock, Globe, ShoppingBag, ChevronDown, ChevronUp, ExternalLink } from 'lucide-react';
 import { siteApi } from '@/lib/api';
 import { useTurnstile } from '@/lib/use-turnstile';
+import { safeHttpUrl } from '@/lib/safe-url';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
 
@@ -261,7 +262,7 @@ export default function PublicSitePage() {
               {site.products.map((p: any) => (
                 <a
                   key={p.id}
-                  href={p.productUrl || p.url || '#'}
+                  href={safeHttpUrl(p.productUrl || p.url)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="rounded-xl border border-gray-200 overflow-hidden hover:shadow-lg transition-shadow bg-white"
@@ -352,7 +353,7 @@ export default function PublicSitePage() {
           <section>
             <div className="flex gap-3">
               {site.socialLinks.map((s: any, i: number) => (
-                <a key={i} href={s.url} target="_blank" rel="noopener noreferrer"
+                <a key={i} href={safeHttpUrl(s.url)} target="_blank" rel="noopener noreferrer"
                   className="w-10 h-10 rounded-lg flex items-center justify-center text-white hover:opacity-80"
                   style={{ background: secondary }}>
                   <Globe className="w-4 h-4" />
@@ -385,7 +386,7 @@ export default function PublicSitePage() {
                       {msg.products?.length > 0 && (
                         <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
                           {msg.products.map((p: any) => (
-                            <a key={p.id} href={p.productUrl || p.url || '#'} target="_blank" rel="noopener noreferrer"
+                            <a key={p.id} href={safeHttpUrl(p.productUrl || p.url)} target="_blank" rel="noopener noreferrer"
                               className="flex-shrink-0 w-24 bg-white rounded-lg border border-gray-200 overflow-hidden">
                               {p.imageUrl && <img src={p.imageUrl} alt={p.name} className="w-full h-14 object-cover" />}
                               <div className="p-1.5">

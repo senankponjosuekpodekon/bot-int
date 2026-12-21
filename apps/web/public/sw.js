@@ -1,4 +1,4 @@
-const CACHE_NAME = 'stiamond-v1';
+const CACHE_NAME = 'stiamond-v2';
 const STATIC_ASSETS = ['/', '/manifest.json', '/icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -29,13 +29,20 @@ self.addEventListener('fetch', (event) => {
   // Skip API requests
   if (request.url.includes('/api/')) return;
 
-  // Network-first for navigation, cache fallback
+  // Never keep authenticated / private pages in the shared cache
+  const { pathname } = new URL(request.url);
+  const PRIVATE = ['/dashboard', '/login', '/register', '/chat', '/s/', '/admin'];
+  if (PRIVATE.some((p) => pathname === p || pathname.startsWith(p))) return;
+
+  // Network-first for navigation, cache fallback (public pages only)
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          if (response.ok && !response.redirected) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          }
           return response;
         })
         .catch(() => caches.match(request).then((r) => r || caches.match('/')))
