@@ -15,14 +15,16 @@ export class SessionController {
   @ApiOperation({ summary: 'List active sessions for the current user' })
   @ApiResponse({ status: 200, description: 'Active sessions' })
   async findAll(@Request() req) {
-    return this.sessionService.findByUser(req.user.sub);
+    // req.user is the User entity (JwtStrategy): the id is `id`. `sub` does not exist on it, so the old
+    // code queried with `undefined`, which TypeORM silently drops from `where` -> every user's sessions.
+    return this.sessionService.findByUser(req.user.id);
   }
 
   @Delete(':tokenId')
   @ApiOperation({ summary: 'Revoke a session by token id' })
   @ApiResponse({ status: 200, description: 'Session revoked' })
   async remove(@Request() req, @Param('tokenId') tokenId: string) {
-    await this.sessionService.remove(req.user.sub, tokenId);
+    await this.sessionService.revoke(req.user.id, tokenId);
     return { revoked: true };
   }
 }

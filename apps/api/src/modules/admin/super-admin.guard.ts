@@ -34,6 +34,7 @@ export class SuperAdminGuard implements CanActivate {
     try {
       const payload = this.jwtService.verify(token, {
         secret: this.config.get('JWT_SECRET'),
+        algorithms: ['HS256'],
       });
 
       const user = await this.userRepo.findOne({ where: { id: payload.sub } });

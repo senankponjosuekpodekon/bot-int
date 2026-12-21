@@ -38,7 +38,7 @@ export class LoggingMiddleware implements NestMiddleware {
   use(req: Request, res: Response, next: NextFunction): void {
     const start = Date.now();
     const tenantId = (req as any).user?.tenantId ?? 'anonymous';
-    const userId = (req as any).user?.sub ?? 'anonymous';
+    const userId = (req as any).user?.id ?? (req as any).user?.sub ?? 'anonymous';
 
     res.on('finish', () => {
       const duration = Date.now() - start;

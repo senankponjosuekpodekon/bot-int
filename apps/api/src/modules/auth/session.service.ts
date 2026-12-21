@@ -43,6 +43,31 @@ export class SessionService {
     await this.repo.delete({ userId, tokenId });
   }
 
+  /**
+   * Revoke a session for real: the refresh token behind it is marked revoked too. Deleting only the
+   * `sessions` row (the old behaviour) left the refresh token fully usable.
+   */
+  async revoke(userId: string, tokenId: string): Promise<void> {
+    await this.repo.manager.transaction(async (em) => {
+      await em.query(
+        `UPDATE refresh_tokens SET "isRevoked" = true, "revokedAt" = now() WHERE "userId" = $1 AND "tokenId" = $2`,
+        [userId, tokenId],
+      );
+      await em.getRepository(SessionEntity).delete({ userId, tokenId });
+    });
+  }
+
+  /** Revoke every refresh token and session of a user (deactivation, password reset, role change). */
+  async revokeAllForUser(userId: string): Promise<void> {
+    await this.repo.manager.transaction(async (em) => {
+      await em.query(
+        `UPDATE refresh_tokens SET "isRevoked" = true, "revokedAt" = now() WHERE "userId" = $1 AND "isRevoked" = false`,
+        [userId],
+      );
+      await em.getRepository(SessionEntity).delete({ userId });
+    });
+  }
+
   async get(userId: string, tokenId: string): Promise<Session | null> {
     const row = await this.repo.findOne({ where: { userId, tokenId } });
     if (!row || row.expiresAt <= new Date()) return null;

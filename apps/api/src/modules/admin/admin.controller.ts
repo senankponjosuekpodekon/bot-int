@@ -13,7 +13,8 @@ import { AdminService } from './admin.service';
 import { SuperAdminGuard } from './super-admin.guard';
 import { UserRole } from '../auth/user.entity';
 import { PlanType } from '../billing/subscription.entity';
-import { IsString, IsEnum, IsNotEmpty, MinLength } from 'class-validator';
+import { IsString, IsEnum, IsNotEmpty, MinLength, IsEmail, IsUUID, Matches } from 'class-validator';
+import { Transform } from 'class-transformer';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 
 class CreateUserDto {
@@ -21,19 +22,20 @@ class CreateUserDto {
   @IsNotEmpty()
   name: string;
 
-  @IsString()
-  @IsNotEmpty()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
+  @IsEmail()
   email: string;
 
+  // Same policy as RegisterDto: an admin-created account must not be weaker than a self-registered one
   @IsString()
   @MinLength(8)
+  @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).+$/, { message: 'Password must contain upper, lower case and a digit' })
   password: string;
 
   @IsEnum(UserRole)
   role: UserRole;
 
-  @IsString()
-  @IsNotEmpty()
+  @IsUUID()
   tenantId: string;
 }
 
@@ -50,6 +52,7 @@ class ChangePlanDto {
 class ResetPasswordDto {
   @IsString()
   @MinLength(8)
+  @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).+$/, { message: 'Password must contain upper, lower case and a digit' })
   password: string;
 }
 

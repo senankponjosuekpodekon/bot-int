@@ -24,7 +24,9 @@ import { SessionEntity } from './session.entity';
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
         secret: config.get<string>('JWT_SECRET') || (process.env.NODE_ENV !== 'production' ? 'dev_only_secret_change_me' : (() => { throw new Error('JWT_SECRET env var is required in production'); })()),
-        signOptions: { expiresIn: '7d' },
+        // Single source of truth for access-token lifetime and algorithm (was a stray '7d' default).
+        signOptions: { expiresIn: config.get<string>('JWT_EXPIRES_IN', '1h') as any, algorithm: 'HS256' },
+        verifyOptions: { algorithms: ['HS256'] },
       }),
     }),
     TenantsModule,

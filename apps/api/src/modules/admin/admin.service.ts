@@ -224,18 +224,30 @@ export class AdminService {
     };
   }
 
+  /** Kill every refresh token / session of a user so a deactivation, password reset or role change takes effect now. */
+  private async revokeUserSessions(userId: string): Promise<void> {
+    await this.dataSource.transaction(async (em) => {
+      await em.query(`UPDATE refresh_tokens SET "isRevoked" = true, "revokedAt" = now() WHERE "userId" = $1 AND "isRevoked" = false`, [userId]);
+      await em.query(`DELETE FROM sessions WHERE "userId" = $1`, [userId]);
+    });
+  }
+
   async toggleUserActive(id: string): Promise<User> {
     const user = await this.userRepo.findOne({ where: { id } });
     if (!user) throw new NotFoundException('User not found');
     user.isActive = !user.isActive;
-    return this.userRepo.save(user);
+    const saved = await this.userRepo.save(user);
+    if (!saved.isActive) await this.revokeUserSessions(id);
+    return saved;
   }
 
   async changeUserRole(id: string, role: UserRole): Promise<User> {
     const user = await this.userRepo.findOne({ where: { id } });
     if (!user) throw new NotFoundException('User not found');
     user.role = role;
-    return this.userRepo.save(user);
+    const saved = await this.userRepo.save(user);
+    await this.revokeUserSessions(id); // old tokens carry the previous role: force a fresh login
+    return saved;
   }
 
   async createUser(data: {
@@ -248,7 +260,7 @@ export class AdminService {
     const existing = await this.userRepo.findOne({ where: { email: data.email } });
     if (existing) throw new BadRequestException('Email already in use');
 
-    const hashedPassword = await bcrypt.hash(data.password, 10);
+    const hashedPassword = await bcrypt.hash(data.password, 12);
     const user = this.userRepo.create({
       name: data.name,
       email: data.email,
@@ -262,8 +274,9 @@ export class AdminService {
   async resetUserPassword(id: string, newPassword: string): Promise<void> {
     const user = await this.userRepo.findOne({ where: { id } });
     if (!user) throw new NotFoundException('User not found');
-    user.password = await bcrypt.hash(newPassword, 10);
+    user.password = await bcrypt.hash(newPassword, 12);
     await this.userRepo.save(user);
+    await this.revokeUserSessions(id);
   }
 
   // ─── Platform-wide conversation listing ───
