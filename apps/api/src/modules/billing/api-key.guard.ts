@@ -6,11 +6,15 @@ import {
   UnauthorizedException,
   HttpException,
   HttpStatus,
+  Optional,
+  ForbiddenException,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';;
 import { ApiKeyService } from './api-key.service';
 import type { RateLimitStorage } from './rate-limit.storage';
-import { RATE_LIMIT_STORAGE } from './rate-limit.storage';;
+import { RATE_LIMIT_STORAGE } from './rate-limit.storage';
+import { API_SCOPES_KEY, hasScopes } from './api-scopes';
 
 @Injectable()
 export class ApiKeyGuard implements CanActivate {
@@ -20,6 +24,7 @@ export class ApiKeyGuard implements CanActivate {
   constructor(
     private readonly apiKeyService: ApiKeyService,
     @Inject(RATE_LIMIT_STORAGE) private readonly rateLimitStorage: RateLimitStorage,
+    @Optional() private readonly reflector?: Reflector,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -41,6 +46,15 @@ export class ApiKeyGuard implements CanActivate {
     const allowed = await this.rateLimitStorage.isAllowed(apiKey.id, this.rateLimit, this.windowMs);
     if (!allowed) {
       throw new HttpException('API rate limit exceeded', HttpStatus.TOO_MANY_REQUESTS);
+    }
+
+    const required: string[] =
+      this.reflector?.getAllAndOverride<string[]>(API_SCOPES_KEY, [
+        context.getHandler?.(),
+        context.getClass?.(),
+      ].filter(Boolean) as any) ?? [];
+    if (!hasScopes(apiKey.scopes, required)) {
+      throw new ForbiddenException('API key lacks the required scope');
     }
 
     // Attach tenant info to request

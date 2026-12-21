@@ -17,6 +17,7 @@ import { Server, Socket } from 'socket.io';
 import { ChatService } from './chat.service';
 import { Agent } from '../agents/agent.entity';
 import { Conversation } from './conversation.entity';
+import { SlidingWindowLimiter } from '../../common/sliding-window';
 
 interface AuthenticatedSocket extends Socket {
   data: Socket['data'] & {
@@ -47,6 +48,16 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @InjectRepository(Conversation)
     private readonly convRepo: Repository<Conversation>,
   ) {}
+
+  // Abuse control for the unauthenticated widget channel (each message can trigger an LLM call).
+  private readonly publicPerSocket = new SlidingWindowLimiter(12, 60_000);
+  private readonly publicPerIp = new SlidingWindowLimiter(40, 60_000);
+  private readonly publicPerVisitor = new SlidingWindowLimiter(20, 60_000);
+  private readonly authedPerUser = new SlidingWindowLimiter(30, 60_000);
+
+  private clientIp(client: AuthenticatedSocket): string {
+    return String(client.handshake?.address ?? 'unknown');
+  }
 
   async handleConnection(client: AuthenticatedSocket) {
     const token = client.handshake.auth?.token || client.handshake.headers?.authorization?.replace(/^Bearer\s+/i, '');
@@ -108,6 +119,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (typeof data.message !== 'string' || !data.message.trim() || data.message.length > 4000) {
       return client.emit('error', { message: 'Invalid message' });
     }
+    if (!this.authedPerUser.allow(String(user.userId ?? user.tenantId))) {
+      return client.emit('error', { message: 'Too many messages, slow down' });
+    }
     try {
       const result = await this.chatService.sendMessage(
         user.tenantId,
@@ -132,6 +146,13 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   ) {
     if (typeof data.message !== 'string' || !data.message.trim() || data.message.length > 4000) {
       return client.emit('error', { message: 'Invalid message' });
+    }
+    if (
+      !this.publicPerSocket.allow(client.id) ||
+      !this.publicPerIp.allow(this.clientIp(client)) ||
+      (typeof data.visitorId === 'string' && !this.publicPerVisitor.allow(data.visitorId))
+    ) {
+      return client.emit('error', { message: 'Too many messages, slow down' });
     }
     // visitorId is the only credential of a public visitor: it must be a real string.
     // (An undefined value would be dropped by TypeORM's `where` and skip the ownership check.)

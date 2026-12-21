@@ -7,6 +7,7 @@ import { ApiKeyGuard } from '../billing/api-key.guard';
 import { WebhookService } from '../webhooks/webhook.service';
 import { ChannelMessageDto, ChannelWebhookDto } from './channel.dto';
 import { ConversationChannel } from '../chat/conversation.entity';
+import { ApiScopes } from '../billing/api-scopes';
 
 @ApiTags('channels')
 @ApiBearerAuth()
@@ -21,6 +22,7 @@ export class ChannelsController {
     private readonly webhookService: WebhookService,
   ) {}
 
+  @ApiScopes('agents:read')
   @Get('agents')
   @ApiOperation({ summary: 'List available agents for this tenant' })
   @ApiResponse({ status: 200, description: 'List of agents' })
@@ -34,6 +36,7 @@ export class ChannelsController {
     }));
   }
 
+  @ApiScopes('chat:send')
   @Post('message')
   @ApiOperation({ summary: 'Send a message from a custom channel to an agent' })
   @ApiResponse({ status: 200, description: 'Agent reply with conversation info' })
@@ -75,6 +78,7 @@ export class ChannelsController {
     };
   }
 
+  @ApiScopes('chat:history')
   @Get('conversations')
   @ApiOperation({ summary: 'List conversations (filterable by channel)' })
   @ApiResponse({ status: 200, description: 'Paginated conversation list' })
@@ -91,6 +95,7 @@ export class ChannelsController {
     return this.chatService.getConversations(req.user.tenantId, params);
   }
 
+  @ApiScopes('chat:history')
   @Get('conversations/:id/history')
   @ApiOperation({ summary: 'Get conversation message history' })
   @ApiResponse({ status: 200, description: 'Message history' })
@@ -98,6 +103,7 @@ export class ChannelsController {
     return this.chatService.getHistory(id, req.user.tenantId);
   }
 
+  @ApiScopes('webhooks:manage')
   @Post('webhooks')
   @ApiOperation({ summary: 'Register a webhook URL for outbound event notifications' })
   async registerWebhook(@Request() req, @Body() dto: ChannelWebhookDto) {
@@ -106,6 +112,7 @@ export class ChannelsController {
     return { status: 'registered', id: endpoint.id, url: dto.url };
   }
 
+  @ApiScopes('webhooks:manage')
   @Delete('webhooks')
   @ApiOperation({ summary: 'Remove a registered webhook' })
   async removeWebhook(@Request() req, @Query('id') id?: string) {
