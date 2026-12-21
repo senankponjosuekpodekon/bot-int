@@ -20,10 +20,28 @@ export class GdprController {
   @ApiOperation({ summary: 'Export all tenant data as JSON (GDPR Article 20 — data portability)' })
   @ApiResponse({ status: 200, description: 'JSON file with all tenant data' })
   async exportData(@Request() req, @Res() res: Response) {
-    const data = await this.gdprService.exportTenantData(req.user.tenantId);
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Content-Disposition', `attachment; filename="stiamond-data-export-${Date.now()}.json"`);
-    res.send(JSON.stringify(data, null, 2));
+    try {
+      await this.gdprService.streamExport(req.user.tenantId, res);
+      res.end();
+    } catch (err) {
+      // Headers are already sent: abort the connection so the client sees a failed download
+      // instead of a silently truncated (invalid) JSON file.
+      res.destroy(err as Error);
+    }
+  }
+
+  @Delete('subject')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Erase everything held about one person: lead, visitor or e-mail (GDPR Article 17)' })
+  async eraseSubject(
+    @Request() req,
+    @Query('leadId') leadId?: string,
+    @Query('visitorId') visitorId?: string,
+    @Query('email') email?: string,
+  ) {
+    return this.gdprService.eraseSubject(req.user.tenantId, { leadId, visitorId, email }, req.user.id);
   }
 
   @Delete('delete')
@@ -41,6 +59,8 @@ export class GdprController {
   @ApiOperation({ summary: 'Get audit log for the tenant (GDPR Article 15 — right of access)' })
   @ApiResponse({ status: 200, description: 'Audit log entries' })
   async getAuditLog(@Request() req, @Query('page') page = 1, @Query('limit') limit = 50) {
-    return this.gdprService.getAuditLog(req.user.tenantId, Number(page), Number(limit));
+    const p = Math.max(1, Math.floor(Number(page)) || 1);
+    const l = Math.min(200, Math.max(1, Math.floor(Number(limit)) || 50));
+    return this.gdprService.getAuditLog(req.user.tenantId, p, l);
   }
 }

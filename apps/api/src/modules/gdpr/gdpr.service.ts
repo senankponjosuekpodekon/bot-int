@@ -1,3 +1,7 @@
+import { anonymizeIp } from '../../common/ip';
+import { BadRequestException } from '@nestjs/common';
+import { eraseSubject, SubjectRef } from './subject-erasure';
+import { streamTenantExport, ExportSink } from './tenant-export';
 import { eraseTenantRows } from '../../common/tenant-erasure';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -56,60 +60,26 @@ export class GdprService {
     private readonly dataSource: DataSource,
   ) {}
 
-  async exportTenantData(tenantId: string): Promise<Record<string, any>> {
-    const [
-      users,
-      agents,
-      conversations,
-      messages,
-      leads,
-      documents,
-      products,
-      quotes,
-      memories,
-      workflows,
-      feedback,
-      subscriptions,
-      apiKeys,
-      integrations,
-      auditLogs,
-    ] = await Promise.all([
-      this.userRepo.find({ where: { tenantId }, select: ['id', 'name', 'email', 'role', 'isActive', 'createdAt'] }),
-      this.agentRepo.find({ where: { tenantId } }),
-      this.convRepo.find({ where: { tenantId } }),
-      this.msgRepo.find({ where: { conversation: { tenantId } }, relations: ['conversation'] }),
-      this.leadRepo.find({ where: { tenantId } }),
-      this.docRepo.find({ where: { tenantId } }),
-      this.productRepo.find({ where: { tenantId } }),
-      this.quoteRepo.find({ where: { tenantId } }),
-      this.memoryRepo.find({ where: { tenantId } }),
-      this.workflowRepo.find({ where: { tenantId } }),
-      this.feedbackRepo.find({ where: { tenantId } }),
-      this.subRepo.find({ where: { tenantId } }),
-      this.apiKeyRepo.find({ where: { tenantId }, select: ['id', 'name', 'prefix', 'isActive', 'scopes', 'createdAt'] }),
-      this.integrationRepo.find({ where: { tenantId } }),
-      this.auditRepo.find({ where: { tenantId }, order: { createdAt: 'DESC' }, take: 500 }),
-    ]);
+  /** Stream the full tenant export (see tenant-export.ts): bounded memory, secrets omitted. */
+  async streamExport(tenantId: string, out: ExportSink): Promise<void> {
+    await streamTenantExport(this.dataSource, tenantId, out);
+  }
 
-    return {
-      exportedAt: new Date().toISOString(),
-      tenantId,
-      users,
-      agents,
-      conversations,
-      messages,
-      leads,
-      knowledgeDocuments: documents,
-      products,
-      quotes,
-      agentMemories: memories,
-      agentWorkflows: workflows,
-      feedback,
-      subscriptions,
-      apiKeys,
-      integrations,
-      auditLogs,
-    };
+  /**
+   * Right to erasure for ONE person (lead / visitor / e-mail) within a tenant. Runs in a single
+   * transaction and leaves an audit entry containing only row counts, never the erased data.
+   */
+  async eraseSubject(
+    tenantId: string,
+    subject: SubjectRef,
+    actorId?: string,
+  ): Promise<{ success: boolean; deletedCounts: Record<string, number> }> {
+    if (!subject.leadId && !subject.visitorId && !subject.email) {
+      throw new BadRequestException('Provide at least one of leadId, visitorId or email');
+    }
+    const counts = await this.dataSource.transaction((em) => eraseSubject(em, tenantId, subject));
+    await this.logAudit(tenantId, 'delete', 'gdpr_subject', subject.leadId, actorId, { deletedCounts: counts }).catch(() => undefined);
+    return { success: true, deletedCounts: counts };
   }
 
   async deleteTenantData(tenantId: string): Promise<{ success: boolean; deletedCounts: Record<string, number> }> {
@@ -136,7 +106,7 @@ export class GdprService {
         resourceId,
         userId,
         details,
-        ipAddress,
+        ipAddress: anonymizeIp(ipAddress),
       }),
     );
   }

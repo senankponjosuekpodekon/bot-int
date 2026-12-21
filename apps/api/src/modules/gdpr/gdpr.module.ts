@@ -1,3 +1,4 @@
+import { RetentionService } from './retention.service';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -42,7 +43,7 @@ import { Integration } from '../integrations/integration.entity';
     ]),
     AuthModule,
   ],
-  providers: [GdprService, AuditInterceptor, { provide: APP_INTERCEPTOR, useClass: AuditInterceptor }],
+  providers: [GdprService, RetentionService, AuditInterceptor, { provide: APP_INTERCEPTOR, useClass: AuditInterceptor }],
   controllers: [GdprController],
   exports: [GdprService, AuditInterceptor],
 })

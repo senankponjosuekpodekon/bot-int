@@ -1,3 +1,4 @@
+import { anonymizeIp } from '../../common/ip';
 import { Injectable, NotFoundException, Inject, forwardRef, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between, In } from 'typeorm';
@@ -419,7 +420,7 @@ export class ChatService {
           stageHistory: [FunnelStage.AWARENESS],
           clientInfo: {
             ...clientInfo,
-            ip: regionContext?.ip,
+            ip: anonymizeIp(regionContext?.ip), // truncated before storage (GDPR minimisation)
             region: detectedRegion,
             browserLanguage: regionContext?.browserLanguage,
             timezone: regionContext?.timezone,
