@@ -8,6 +8,7 @@ import { DataSource } from 'typeorm';
 import { AppModule } from './app.module';
 import { GlobalExceptionFilter } from './common/global-exception.filter';
 import { initSentry } from './common/sentry';
+import { csrfGuard } from './modules/auth/auth-cookies';
 
 async function bootstrap() {
   initSentry();
@@ -91,6 +92,9 @@ async function bootstrap() {
       });
     }
   }));
+
+  // Cookie-authenticated mutations must carry the X-Auth-Mode header (CSRF defence).
+  app.use(csrfGuard);
 
   // Security: Global validation pipe
   app.useGlobalPipes(new ValidationPipe({

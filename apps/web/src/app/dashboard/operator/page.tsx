@@ -152,8 +152,7 @@ export default function OperatorPage() {
 
   useEffect(() => {
     if (!selected) return;
-    const token = useAuthStore.getState().accessToken;
-    if (!token) return;
+    if (!useAuthStore.getState().isAuthenticated()) return;
     const controller = new AbortController();
     const handleEvent = (data: any) => {
       if (data.event === 'new-message') {
@@ -177,7 +176,7 @@ export default function OperatorPage() {
     (async () => {
       try {
         const res = await fetch(`${API_BASE}/chat/${selected.id}/events`, {
-          headers: { Authorization: `Bearer ${token}` },
+          credentials: 'include',
           signal: controller.signal,
         });
         if (!res.ok || !res.body) return;

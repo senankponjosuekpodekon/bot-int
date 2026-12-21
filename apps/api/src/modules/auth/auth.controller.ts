@@ -5,41 +5,27 @@ import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
-import type { Request, Response } from 'express';;
-
-const REFRESH_COOKIE = 'stiamond_refresh';
-const REFRESH_MAX_AGE = 7 * 24 * 60 * 60 * 1000; // 7d, matches refresh rotation
-
-function refreshCookieOptions(secure: boolean) {
-  return {
-    httpOnly: true,
-    secure,
-    sameSite: 'lax' as const,
-    path: '/api/auth',
-    maxAge: REFRESH_MAX_AGE,
-  };
-}
+import type { Request, Response } from 'express';
+import { REFRESH_COOKIE, clearAuthCookies, isCookieMode, readCookie, setAuthCookies } from './auth-cookies';
 
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
-  private setRefreshCookie(res: Response, token?: string) {
-    const secure = process.env.NODE_ENV === 'production';
-    if (token) {
-      res.cookie(REFRESH_COOKIE, token, refreshCookieOptions(secure));
-    } else {
-      res.clearCookie(REFRESH_COOKIE, refreshCookieOptions(secure));
+  /** Sets the httpOnly cookies. In cookie mode (web app) the tokens are NOT returned in the body. */
+  private respond<T extends { access_token?: string; refresh_token?: string }>(req: Request, res: Response, tokens: T) {
+    if (!tokens) return tokens;
+    setAuthCookies(res, tokens);
+    if (isCookieMode(req)) {
+      const { access_token: _a, refresh_token: _r, ...safe } = tokens as any;
+      return safe;
     }
+    return tokens;
   }
 
   private tokenFromCookieOrBody(req: Request, dto: RefreshTokenDto): string | undefined {
-    if (dto?.refreshToken) return dto.refreshToken;
-    const header = req.headers.cookie;
-    if (!header) return undefined;
-    const match = header.match(new RegExp(`(?:^|;\\s*)${REFRESH_COOKIE}=([^;]+)`));
-    return match ? decodeURIComponent(match[1]) : undefined;
+    return dto?.refreshToken || readCookie(req, REFRESH_COOKIE);
   }
 
   @Post('register')
@@ -47,10 +33,9 @@ export class AuthController {
   @ApiOperation({ summary: 'Register a new tenant + user' })
   @ApiResponse({ status: 201, description: 'Tenant and user created' })
   @ApiResponse({ status: 409, description: 'Email already exists' })
-  async register(@Body() dto: RegisterDto, @Res({ passthrough: true }) res: Response) {
+  async register(@Body() dto: RegisterDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const tokens = await this.authService.register(dto);
-    this.setRefreshCookie(res, tokens?.refresh_token);
-    return tokens;
+    return this.respond(req, res, tokens as any);
   }
 
   @Post('login')
@@ -58,10 +43,9 @@ export class AuthController {
   @ApiOperation({ summary: 'Login and get JWT tokens' })
   @ApiResponse({ status: 200, description: 'Returns access + refresh tokens' })
   @ApiResponse({ status: 401, description: 'Invalid credentials' })
-  async login(@Body() dto: LoginDto, @Res({ passthrough: true }) res: Response) {
+  async login(@Body() dto: LoginDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const tokens = await this.authService.login(dto);
-    this.setRefreshCookie(res, tokens?.refresh_token);
-    return tokens;
+    return this.respond(req, res, tokens as any);
   }
 
   @Post('refresh')
@@ -77,8 +61,7 @@ export class AuthController {
     const tokens = await this.authService.refresh({
       refreshToken: this.tokenFromCookieOrBody(req, dto) as string,
     });
-    this.setRefreshCookie(res, tokens?.refresh_token);
-    return tokens;
+    return this.respond(req, res, tokens as any);
   }
 
   @Post('logout')
@@ -92,7 +75,7 @@ export class AuthController {
     const result = await this.authService.logout({
       refreshToken: this.tokenFromCookieOrBody(req, dto) as string,
     });
-    this.setRefreshCookie(res);
+    clearAuthCookies(res);
     return result;
   }
 }

@@ -26,7 +26,7 @@ export default function MarketplacePage() {
   });
   const installing = installTemplate.isPending ? installTemplate.variables : null;
   const [installed, setInstalled] = useState<string | null>(null);
-  const { accessToken, isAuthenticated } = useAuthStore();
+  const { isAuthenticated } = useAuthStore();
 
   const authenticated = isAuthenticated();
 

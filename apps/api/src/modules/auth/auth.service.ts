@@ -153,6 +153,7 @@ export class AuthService implements OnModuleInit {
       refresh_token: refreshPlain,
       userId,
       tenantId,
+      role: user?.role,
     };
   }
 

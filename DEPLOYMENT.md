@@ -118,7 +118,17 @@ curl https://<ton-site>.vercel.app
 ## 6. Rollback
 
 - **Images GHCR** : chaque build de `dev` pousse `:latest` **et** `:sha-<commit>` (uniquement si la CI est verte). Pour revenir en arrière, redéployer le tag `sha-<commit-précédent>` plutôt que `latest`.
-- **Render** : *Deploys* → choisir le déploiement précédent → *Rollback*. **Vercel** : *Deployments* → *Promote to Production*.
+- **API (VPS)** : redéployer l'image `sha-<commit-précédent>` (`docker compose pull && docker compose up -d`). **Vercel** : *Deployments* → *Promote to Production*.
 - **Migrations** : elles sont jouées au démarrage en production. Toujours les tester sur une copie de la base avant fusion ; une migration déjà appliquée se défait avec `npm run migration:revert -w apps/api` (une par une).
 - **Premier compte** : `SUPER_ADMIN_EMAIL` devient super-admin dès son inscription. Créer ce compte immédiatement après le premier déploiement.
 - **pgbouncer** : `auth_type = md5` est conservé tel quel (changer pour `scram-sha-256` exige un userlist SCRAM, à valider sur la stack avant bascule).
+
+## 7. Cookies d'authentification
+
+Le web n'écrit plus aucun token dans `localStorage` : l'API pose deux cookies httpOnly (`stiamond_access`, `stiamond_refresh`).
+
+- Il faut que l'API et le front soient **sur le même site** (ex. `api.stiamond.net` et `agents.stiamond.net`) et définir sur l'API `AUTH_COOKIE_DOMAIN=.stiamond.net` ; `CORS_ORIGINS` doit contenir l'origine exacte du front.
+- Si l'API est sur un autre domaine (ex. une IP ou un autre site), mettre `AUTH_COOKIE_SAMESITE=none` (HTTPS obligatoire), sinon le navigateur ne renverra pas les cookies.
+- Les requêtes mutantes authentifiées par cookie doivent envoyer `X-Auth-Mode: cookie` (déjà fait par le front) ; les clients API avec `Authorization: Bearer` ne changent pas.
+- Au déploiement, les sessions existantes se migrent une fois, sans nouvelle connexion si le refresh token est encore valide.
+- Derrière un reverse proxy, garder `TRUST_PROXY` correct et transmettre `X-Forwarded-Proto: https` (cookie `Secure`).

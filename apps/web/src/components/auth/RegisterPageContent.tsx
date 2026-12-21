@@ -44,10 +44,9 @@ export default function RegisterPageContent() {
     try {
       const data = await authApi.register(form);
       setAuth({
-        accessToken: data.access_token,
-        refreshToken: data.refresh_token,
         userId: data.userId,
         tenantId: data.tenantId,
+        role: data.role,
       });
       router.push('/dashboard');
     } catch (err: any) {

@@ -22,10 +22,9 @@ export default function LoginPageContent() {
     try {
       const data = await authApi.login(form);
       setAuth({
-        accessToken: data.access_token,
-        refreshToken: data.refresh_token,
         userId: data.userId,
         tenantId: data.tenantId,
+        role: data.role,
       });
       router.push('/dashboard');
     } catch (err: any) {

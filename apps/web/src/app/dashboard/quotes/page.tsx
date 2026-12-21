@@ -106,9 +106,8 @@ export default function QuotesPage() {
   };
 
   const downloadPdf = (id: string) => {
-    const token = localStorage.getItem('access_token');
     const url = quotesApi.pdfUrl(id);
-    fetch(url, { headers: { Authorization: `Bearer ${token}` } })
+    fetch(url, { credentials: 'include' })
       .then((r) => r.blob())
       .then((blob) => {
         const url = window.URL.createObjectURL(blob);
