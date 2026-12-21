@@ -36,7 +36,7 @@ export class WidgetService {
     return agent;
   }
 
-  private static isDomainAllowed(patterns: string[], host: string): boolean {
+  static isDomainAllowed(patterns: string[], host: string): boolean {
     const h = host.toLowerCase();
     return patterns.some((p) => {
       const pattern = (p || '').trim().toLowerCase();
@@ -52,6 +52,15 @@ export class WidgetService {
 
   // Rejects public widget calls coming from a domain not in agent.allowedDomains.
   // Empty/null list = unrestricted (backward compatible).
+  /** Host of an Origin/Referer value ('' when absent or invalid). */
+  static hostFromOrigin(origin: string | undefined): string {
+    try {
+      return new URL(origin || '').hostname;
+    } catch {
+      return '';
+    }
+  }
+
   async assertDomainAllowed(agentId: string, req: Request): Promise<void> {
     const agent = await this.loadAgent(agentId);
     const allowed = agent.allowedDomains;

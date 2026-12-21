@@ -121,7 +121,7 @@ curl https://<ton-site>.vercel.app
 - **API (VPS)** : redéployer l'image `sha-<commit-précédent>` (`docker compose pull && docker compose up -d`). **Vercel** : *Deployments* → *Promote to Production*.
 - **Migrations** : elles sont jouées au démarrage en production. Toujours les tester sur une copie de la base avant fusion ; une migration déjà appliquée se défait avec `npm run migration:revert -w apps/api` (une par une).
 - **Premier compte** : `SUPER_ADMIN_EMAIL` devient super-admin dès son inscription. Créer ce compte immédiatement après le premier déploiement.
-- **pgbouncer** : `auth_type = md5` est conservé tel quel (changer pour `scram-sha-256` exige un userlist SCRAM, à valider sur la stack avant bascule).
+- **pgbouncer** : `auth_type = scram-sha-256`, avec le secret en clair dans `/tmp/userlist.txt` à l'intérieur du conteneur (généré depuis `DB_USER`/`DB_PASSWORD`, rien dans le dépôt). Après mise à jour : `docker compose up -d --force-recreate pgbouncer` puis vérifier `docker compose logs pgbouncer` et `/health` de l'API. Retour arrière : `auth_type = md5` dans `pgbouncer/pgbouncer.ini`.
 
 ## 7. Cookies d'authentification
 
