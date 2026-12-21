@@ -114,3 +114,11 @@ curl https://<ton-site>.vercel.app
 - `API_PORT` sur Render doit être `10000` car Render détecte le port dynamiquement via `PORT`.
 - `Dockerfile.api` lit `process.env.PORT || 3001`, donc il fonctionne à la fois en local et sur Render.
 - `CORS_ORIGINS` doit correspondre exactement au domaine Vercel (protocole inclus).
+
+## 6. Rollback
+
+- **Images GHCR** : chaque build de `dev` pousse `:latest` **et** `:sha-<commit>` (uniquement si la CI est verte). Pour revenir en arrière, redéployer le tag `sha-<commit-précédent>` plutôt que `latest`.
+- **Render** : *Deploys* → choisir le déploiement précédent → *Rollback*. **Vercel** : *Deployments* → *Promote to Production*.
+- **Migrations** : elles sont jouées au démarrage en production. Toujours les tester sur une copie de la base avant fusion ; une migration déjà appliquée se défait avec `npm run migration:revert -w apps/api` (une par une).
+- **Premier compte** : `SUPER_ADMIN_EMAIL` devient super-admin dès son inscription. Créer ce compte immédiatement après le premier déploiement.
+- **pgbouncer** : `auth_type = md5` est conservé tel quel (changer pour `scram-sha-256` exige un userlist SCRAM, à valider sur la stack avant bascule).

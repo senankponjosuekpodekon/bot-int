@@ -29,3 +29,14 @@ apps/web/test-results/
 apps/web/playwright-report/
 apps/web/playwright/.cache/
 pgbouncer/userlist.txt
+
+# Generated / local artefacts
+*.d.ts.map
+*.js.map
+apps/api/jest.config.d.ts
+apps/api/typeorm.config.js
+apps/api/typeorm.config.d.ts
+audit-report.json
+bot_int_test-*.txt
+products_export*.csv
+apps/api/uploads/
