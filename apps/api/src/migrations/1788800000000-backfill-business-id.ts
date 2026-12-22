@@ -25,15 +25,15 @@ export class BackfillBusinessId1788800000000 implements MigrationInterface {
           IF to_regclass('public."${t}"') IS NOT NULL
              AND EXISTS (SELECT 1 FROM information_schema.columns
                          WHERE table_name = '${t}' AND column_name = 'businessId') THEN
-            -- businesses."tenantId" is uuid while the backfilled tables use varchar: compare as text,
+            -- the two sides mix uuid and varchar tenantId columns across tables: compare as text,
             -- otherwise PostgreSQL rejects the query at plan time even on empty tables.
             UPDATE "${t}" x
                SET "businessId" = (
                  SELECT b.id FROM "businesses" b
-                  WHERE b."tenantId"::text = x."tenantId"
+                  WHERE b."tenantId"::text = x."tenantId"::text
                   ORDER BY b."isDefault" DESC, b."createdAt" ASC LIMIT 1)
              WHERE x."businessId" IS NULL
-               AND EXISTS (SELECT 1 FROM "businesses" b WHERE b."tenantId"::text = x."tenantId");
+               AND EXISTS (SELECT 1 FROM "businesses" b WHERE b."tenantId"::text = x."tenantId"::text);
           END IF;
         END $$;
       `);

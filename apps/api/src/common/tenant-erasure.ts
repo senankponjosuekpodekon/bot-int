@@ -33,7 +33,8 @@ const TENANT_TABLES = [
   'sessions',
   'refresh_tokens',
   'insights',
-  'platform_insights',
+  // platform_insights is deliberately absent: it is platform-wide aggregate data with no
+  // tenantId column — filtering by it aborts the whole erasure transaction.
   'chat_flows',
   'site_configs',
   'marketplace_installs',
