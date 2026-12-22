@@ -30,10 +30,10 @@ export class BackfillBusinessId1788800000000 implements MigrationInterface {
             UPDATE "${t}" x
                SET "businessId" = (
                  SELECT b.id FROM "businesses" b
-                  WHERE b."tenantId"::text = x."tenantId"::text::text
+                  WHERE b."tenantId"::text = x."tenantId"::text
                   ORDER BY b."isDefault" DESC, b."createdAt" ASC LIMIT 1)
              WHERE x."businessId" IS NULL
-               AND EXISTS (SELECT 1 FROM "businesses" b WHERE b."tenantId"::text = x."tenantId"::text::text);
+               AND EXISTS (SELECT 1 FROM "businesses" b WHERE b."tenantId"::text = x."tenantId"::text);
           END IF;
         END $$;
       `);
