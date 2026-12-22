@@ -1,3 +1,5 @@
+import { Optional } from '@nestjs/common';
+import { CronLockService, CronLocked } from '../../common/cron-lock';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -16,10 +18,12 @@ export class AutoSyncService {
     @InjectRepository(ProductImportSource)
     private readonly sourceRepo: Repository<ProductImportSource>,
     private readonly productsService: ProductsService,
+    @Optional() private readonly cronLock?: CronLockService,
   ) {}
 
   // Auto-sync every 6 hours
   @Cron('0 */6 * * *')
+  @CronLocked('products.autoSyncAll')
   async autoSyncAll(): Promise<void> {
     this.logger.log('Starting scheduled product auto-sync...');
     let totalSynced = 0;
@@ -57,6 +61,7 @@ export class AutoSyncService {
   }
 
   @Cron('*/15 * * * *')
+  @CronLocked('products.autoSyncSources')
   async autoSyncSources(): Promise<void> {
     this.logger.log('Starting scheduled source sync...');
     let totalSynced = 0;

@@ -1,10 +1,10 @@
 import { Inject, Injectable, Logger, forwardRef } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import axios from 'axios';
-import { createHmac } from 'crypto';
+import { createHmac, randomBytes, randomUUID } from 'crypto';
 import { CryptoService } from '../../common/crypto.service';
 import { assertPublicHttpUrl } from '../../common/ssrf-guard';
+import { safeHttp } from '../../common/safe-http';
 import { QueueService } from '../queue/queue.service';
 import { MetricsService } from '../../common/metrics.service';
 import { WebhookEndpoint } from './webhook-endpoint.entity';
@@ -26,7 +26,8 @@ export class WebhookService {
 
   async create(tenantId: string, url: string, events: string[], secret?: string): Promise<WebhookEndpoint> {
     await assertPublicHttpUrl(url);
-    const encryptedSecret = secret ? this.crypto.encrypt(secret) : null;
+    // Every endpoint is signed: generate a secret when the caller does not provide one.
+    const encryptedSecret = this.crypto.encrypt(secret || randomBytes(32).toString('hex'));
     const endpoint = this.webhookRepo.create({ tenantId, url, events, secret: encryptedSecret });
     return this.webhookRepo.save(endpoint);
   }
@@ -75,7 +76,9 @@ export class WebhookService {
         data: payload,
       };
 
-      const results = await Promise.allSettled(matching.map((endpoint) => this.deliver(endpoint, event, body)));
+      // One id for the whole fan-out, sent as X-Webhook-Id so receivers can de-duplicate retries.
+      const deliveryId = randomUUID();
+      const results = await Promise.allSettled(matching.map((endpoint) => this.deliver(endpoint, event, body, deliveryId)));
       const failed = results.filter((r) => r.status === 'rejected');
       if (failed.length > 0) {
         throw new Error(`${failed.length}/${results.length} webhook deliveries failed`);
@@ -86,11 +89,12 @@ export class WebhookService {
     }
   }
 
-  private async deliver(endpoint: WebhookEndpoint, event: string, body: Record<string, any>): Promise<void> {
+  private async deliver(endpoint: WebhookEndpoint, event: string, body: Record<string, any>, deliveryId: string): Promise<void> {
     const payload = JSON.stringify(body);
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       'X-Webhook-Event': event,
+      'X-Webhook-Id': deliveryId,
     };
     if (endpoint.secret) {
       const timestamp = Math.floor(Date.now() / 1000).toString();
@@ -101,7 +105,9 @@ export class WebhookService {
     }
 
     try {
-      await axios.post(endpoint.url, body, { headers, timeout: 10000 });
+      // Re-validate at delivery time (the URL was only checked when saved) and never follow redirects.
+      await assertPublicHttpUrl(endpoint.url);
+      await safeHttp.post(endpoint.url, body, { headers, timeout: 10000, maxRedirects: 0 });
       this.metrics.incCounter('webhook_deliveries_total', { event, result: 'success' });
       this.logger.log(`Webhook ${event} delivered to ${endpoint.url}`);
     } catch (err: any) {

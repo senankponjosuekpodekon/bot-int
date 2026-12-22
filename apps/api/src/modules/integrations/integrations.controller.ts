@@ -1,6 +1,6 @@
 import { Request } from '@nestjs/common';
 import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';;
-import { IsString, IsNotEmpty, IsObject, IsBoolean, IsOptional } from 'class-validator';
+import { IsString, IsNotEmpty, IsObject, IsBoolean, IsOptional, IsNumber, Min } from 'class-validator';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { IntegrationsService } from './integrations.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -25,7 +25,7 @@ class EmbeddedSignupDto {
 class StripePaymentDto {
   @IsString() @IsNotEmpty() productId: string;
   @IsString() @IsNotEmpty() productName: string;
-  amount: number;
+  @IsNumber() @Min(0.5) amount: number;
   @IsString() @IsOptional() currency?: string;
 }
 
@@ -63,6 +63,7 @@ export class IntegrationsController {
   }
 
   @Patch(':type')
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Toggle integration on/off' })
   @ApiResponse({ status: 200, description: 'Integration toggled' })
   toggle(@Request() req, @Param('type') type: string, @Body() dto: ToggleDto) {
@@ -70,6 +71,7 @@ export class IntegrationsController {
   }
 
   @Delete(':type')
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Delete integration' })
   @ApiResponse({ status: 200, description: 'Integration deleted' })
   remove(@Request() req, @Param('type') type: string) {
@@ -77,6 +79,7 @@ export class IntegrationsController {
   }
 
   @Post('stripe/payment-link')
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Create Stripe payment link' })
   @ApiResponse({ status: 201, description: 'Payment link created' })
   createPaymentLink(@Request() req, @Body() dto: StripePaymentDto) {
@@ -91,6 +94,7 @@ export class IntegrationsController {
   }
 
   @Post('email/send')
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Send email via integration' })
   @ApiResponse({ status: 200, description: 'Email sent' })
   sendEmail(@Request() req, @Body() dto: EmailDto) {
@@ -106,6 +110,7 @@ export class IntegrationsController {
   }
 
   @Post('whatsapp/send')
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Send WhatsApp message' })
   @ApiResponse({ status: 200, description: 'Message sent' })
   sendWhatsApp(@Request() req, @Body() dto: MessageDto) {
@@ -113,6 +118,7 @@ export class IntegrationsController {
   }
 
   @Post('telegram/send')
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Send Telegram message' })
   @ApiResponse({ status: 200, description: 'Message sent' })
   sendTelegram(@Request() req, @Body() dto: MessageDto) {
@@ -120,6 +126,7 @@ export class IntegrationsController {
   }
 
   @Post('sms/send')
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Send SMS message' })
   @ApiResponse({ status: 200, description: 'Message sent' })
   sendSMS(@Request() req, @Body() dto: MessageDto) {

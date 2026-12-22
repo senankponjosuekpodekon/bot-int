@@ -56,9 +56,11 @@ export class ApiKeyService {
     if (!apiKey) return null;
 
     // Update last used
-    apiKey.lastUsedAt = new Date();
-    apiKey.totalRequests += 1;
-    await this.keyRepo.save(apiKey);
+    // Atomic increment (a read-modify-save loses updates under concurrency)
+    await this.keyRepo.update(apiKey.id, {
+      lastUsedAt: new Date(),
+      totalRequests: () => '"totalRequests" + 1',
+    } as any);
 
     return apiKey;
   }

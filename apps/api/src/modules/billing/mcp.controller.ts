@@ -1,9 +1,12 @@
-import { Controller, Post, Body, Headers, Req, Res } from '@nestjs/common';
+import { Controller, Post, Body, Headers, Req, Res, Inject } from '@nestjs/common';
 import type { Request, Response } from 'express';;
 import { ChatService } from '../chat/chat.service';
 import { AgentsService } from '../agents/agents.service';
 import { ApiKeyService } from './api-key.service';
 import { BillingService } from './billing.service';
+import { RATE_LIMIT_STORAGE } from './rate-limit.storage';
+import type { RateLimitStorage } from './rate-limit.storage';
+import { hasScopes } from './api-scopes';
 
 @Controller('mcp')
 export class McpController {
@@ -12,6 +15,7 @@ export class McpController {
     private readonly agentsService: AgentsService,
     private readonly apiKeyService: ApiKeyService,
     private readonly billingService: BillingService,
+    @Inject(RATE_LIMIT_STORAGE) private readonly rateLimitStorage: RateLimitStorage,
   ) {}
 
   @Post()
@@ -21,6 +25,14 @@ export class McpController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
+    if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.method !== 'string') {
+      return res.status(400).json({
+        jsonrpc: '2.0',
+        error: { code: -32600, message: 'Invalid Request' },
+        id: null,
+      });
+    }
+
     // Validate API key
     if (!auth || !auth.startsWith('Bearer stia_')) {
       return res.status(401).json({
@@ -36,6 +48,30 @@ export class McpController {
       return res.status(401).json({
         jsonrpc: '2.0',
         error: { code: -32001, message: 'Invalid or revoked API key' },
+        id: body?.id ?? null,
+      });
+    }
+
+    const allowed = await this.rateLimitStorage.isAllowed(`mcp:${apiKey.id}`, 60, 60_000);
+    if (!allowed) {
+      return res.status(429).json({
+        jsonrpc: '2.0',
+        error: { code: -32003, message: 'Rate limit exceeded' },
+        id: body?.id ?? null,
+      });
+    }
+
+    // Least privilege: same scopes as the REST API
+    const needed: Record<string, string[]> = {
+      'tools/list': ['agents:read'],
+      'resources/list': ['agents:read'],
+      'resources/read': ['agents:read'],
+      'tools/call': ['chat:send'],
+    };
+    if (!hasScopes(apiKey.scopes, needed[body.method] ?? [])) {
+      return res.status(403).json({
+        jsonrpc: '2.0',
+        error: { code: -32004, message: 'API key lacks the required scope' },
         id: body?.id ?? null,
       });
     }
@@ -128,10 +164,26 @@ export class McpController {
           });
         }
 
+        const message = args?.message;
+        if (typeof message !== 'string' || !message.trim() || message.length > 4000) {
+          return res.json({
+            jsonrpc: '2.0',
+            error: { code: -32602, message: 'Invalid message' },
+            id,
+          });
+        }
+        if (args?.conversationId !== undefined && typeof args.conversationId !== 'string') {
+          return res.json({
+            jsonrpc: '2.0',
+            error: { code: -32602, message: 'Invalid conversationId' },
+            id,
+          });
+        }
+
         const result = await this.chatService.sendMessage(
           apiKey.tenantId,
           agent.id,
-          args?.message || '',
+          message,
           args?.conversationId,
           undefined,
           true,

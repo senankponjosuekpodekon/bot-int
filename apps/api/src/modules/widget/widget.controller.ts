@@ -109,7 +109,8 @@ export class WidgetController {
     @Body() body: { who?: string; visitorId?: string },
   ) {
     await this.service.assertPublicConversation(id, body?.visitorId);
-    this.chatEvents.emitTyping(id, { who: body?.who || 'visitor' });
+    // A public visitor can only ever be the visitor: never let them impersonate an operator.
+    this.chatEvents.emitTyping(id, { who: 'visitor' });
     return { ok: true };
   }
 

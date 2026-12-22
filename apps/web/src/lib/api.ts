@@ -2,10 +2,9 @@ import axios, { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from
 import { useAuthStore } from '@/store/auth.store';
 
 type AuthResponse = {
-  access_token: string;
-  refresh_token: string;
   userId: string;
   tenantId: string;
+  role?: string;
 };
 
 export interface Agent {
@@ -29,39 +28,28 @@ declare module 'axios' {
 }
  
 
+// Auth travels in httpOnly cookies. `X-Auth-Mode: cookie` (a custom header, so cross-site forms cannot send it)
+// is also the CSRF token the API requires on cookie-authenticated mutations.
 const api = axios.create({
   baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api',
+  withCredentials: true,
+  headers: { 'X-Auth-Mode': 'cookie' },
 });
 
 const isBrowser = typeof window !== 'undefined';
-const getStoredToken = (key: string) => {
+
+/** One-time migration of sessions created before the cookie switch (token was in localStorage). */
+const takeLegacyRefreshToken = (): string | null => {
   if (!isBrowser) return null;
   try {
-    return localStorage.getItem(key);
+    const t = localStorage.getItem('refresh_token');
+    localStorage.removeItem('refresh_token');
+    localStorage.removeItem('access_token');
+    return t;
   } catch {
     return null;
   }
 };
-
-const setAuthHeader = (config: InternalAxiosRequestConfig, token: string) => {
-  if (!config.headers) {
-    config.headers = new AxiosHeaders();
-  }
-
-  if (config.headers instanceof AxiosHeaders) {
-    config.headers.set('Authorization', `Bearer ${token}`);
-  } else {
-    (config.headers as Record<string, string>).Authorization = `Bearer ${token}`;
-  }
-};
-
-api.interceptors.request.use((config) => {
-  const token = getStoredToken('access_token');
-  if (token) {
-    setAuthHeader(config as InternalAxiosRequestConfig, token);
-  }
-  return config;
-});
 
 api.interceptors.response.use((response) => {
   const payload = response.data;
@@ -83,22 +71,12 @@ export const authApi = {
     api.post('/auth/register', data, { skipAuthRefresh: true }).then((r) => r.data as AuthResponse),
   login: (data: { email: string; password: string }) =>
     api.post('/auth/login', data, { skipAuthRefresh: true }).then((r) => r.data as AuthResponse),
-  refresh: (refreshToken: string) =>
+  // The refresh token is an httpOnly cookie; `legacyToken` only serves the one-time migration.
+  refresh: (legacyToken?: string | null) =>
     api
-      .post(
-        '/auth/refresh',
-        { refreshToken },
-        { skipAuthRefresh: true },
-      )
+      .post('/auth/refresh', legacyToken ? { refreshToken: legacyToken } : {}, { skipAuthRefresh: true })
       .then((r) => r.data as AuthResponse),
-  logout: (refreshToken: string) =>
-    api
-      .post(
-        '/auth/logout',
-        { refreshToken },
-        { skipAuthRefresh: true },
-      )
-      .then((r) => r.data),
+  logout: () => api.post('/auth/logout', {}, { skipAuthRefresh: true }).then((r) => r.data),
 };
 
 let refreshPromise: Promise<AuthResponse | null> | null = null;
@@ -106,22 +84,10 @@ let refreshPromise: Promise<AuthResponse | null> | null = null;
 const refreshSession = async (): Promise<AuthResponse | null> => {
   if (!isBrowser) return null;
   if (!refreshPromise) {
-    const refreshToken = getStoredToken('refresh_token');
-    if (!refreshToken) {
-      useAuthStore.getState().logout();
-      if (isBrowser) window.location.href = '/login';
-      return null;
-    }
-
     refreshPromise = authApi
-      .refresh(refreshToken)
+      .refresh(takeLegacyRefreshToken())
       .then((data) => {
-        useAuthStore.getState().setAuth({
-          accessToken: data.access_token,
-          refreshToken: data.refresh_token,
-          userId: data.userId,
-          tenantId: data.tenantId,
-        });
+        useAuthStore.getState().setAuth({ userId: data.userId, tenantId: data.tenantId, role: data.role });
         return data;
       })
       .catch((error) => {
@@ -151,10 +117,7 @@ api.interceptors.response.use(
       originalRequest._retry = true;
       try {
         const refreshed = await refreshSession();
-        if (refreshed?.access_token) {
-          setAuthHeader(originalRequest, refreshed.access_token);
-          return api(originalRequest);
-        }
+        if (refreshed) return api(originalRequest);
       } catch (refreshError) {
         useAuthStore.getState().logout();
         if (isBrowser) window.location.href = '/login';

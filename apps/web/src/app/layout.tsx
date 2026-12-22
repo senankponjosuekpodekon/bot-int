@@ -25,16 +25,6 @@ export const metadata: Metadata = {
   authors: [{ name: 'Stiamond Agents' }],
   creator: 'Stiamond Agents',
   publisher: 'Stiamond Agents',
-  alternates: {
-    canonical: '/',
-    languages: {
-      'en-US': '/',
-      'fr-FR': '/fr',
-      'de-DE': '/de',
-      'ar-AE': '/ar',
-      'x-default': '/',
-    },
-  },
   openGraph: {
     type: 'website',
     locale: 'en_US',
@@ -100,11 +90,6 @@ const jsonLdSoftware = {
     priceCurrency: 'EUR',
   },
   description: "Plateforme d'agents IA autonomes pour PME. Qualifient les leads, recommandent des produits, prennent des RDV et influencent les ventes.",
-  aggregateRating: {
-    '@type': 'AggregateRating',
-    ratingValue: '4.8',
-    ratingCount: '127',
-  },
   publisher: {
     '@type': 'Organization',
     name: 'Stiamond Agents',

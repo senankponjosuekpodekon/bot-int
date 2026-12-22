@@ -47,6 +47,10 @@ RUN npm ci --omit=dev --silent
 
 COPY --from=builder /app/apps/api/dist ./apps/api/dist
 
+# Run as the unprivileged "node" user; uploads (quote PDFs…) must stay writable.
+RUN mkdir -p /app/apps/api/uploads && chown -R node:node /app/apps/api/uploads
+USER node
+
 EXPOSE 3001
 
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \

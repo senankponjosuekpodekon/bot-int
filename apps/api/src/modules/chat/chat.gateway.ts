@@ -1,3 +1,4 @@
+import { assertPublicVisitorId } from '../widget/visitor-id';
 import {
   WebSocketGateway,
   WebSocketServer,
@@ -16,6 +17,9 @@ import { Server, Socket } from 'socket.io';
 import { ChatService } from './chat.service';
 import { Agent } from '../agents/agent.entity';
 import { Conversation } from './conversation.entity';
+import { SlidingWindowLimiter } from '../../common/sliding-window';
+import { WidgetService } from '../widget/widget.service';
+import { TurnstileService } from '../../common/turnstile.service';
 
 interface AuthenticatedSocket extends Socket {
   data: Socket['data'] & {
@@ -45,7 +49,18 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private readonly agentRepo: Repository<Agent>,
     @InjectRepository(Conversation)
     private readonly convRepo: Repository<Conversation>,
+    private readonly turnstile: TurnstileService,
   ) {}
+
+  // Abuse control for the unauthenticated widget channel (each message can trigger an LLM call).
+  private readonly publicPerSocket = new SlidingWindowLimiter(12, 60_000);
+  private readonly publicPerIp = new SlidingWindowLimiter(40, 60_000);
+  private readonly publicPerVisitor = new SlidingWindowLimiter(20, 60_000);
+  private readonly authedPerUser = new SlidingWindowLimiter(30, 60_000);
+
+  private clientIp(client: AuthenticatedSocket): string {
+    return String(client.handshake?.address ?? 'unknown');
+  }
 
   async handleConnection(client: AuthenticatedSocket) {
     const token = client.handshake.auth?.token || client.handshake.headers?.authorization?.replace(/^Bearer\s+/i, '');
@@ -107,6 +122,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (typeof data.message !== 'string' || !data.message.trim() || data.message.length > 4000) {
       return client.emit('error', { message: 'Invalid message' });
     }
+    if (!this.authedPerUser.allow(String(user.userId ?? user.tenantId))) {
+      return client.emit('error', { message: 'Too many messages, slow down' });
+    }
     try {
       const result = await this.chatService.sendMessage(
         user.tenantId,
@@ -126,16 +144,51 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   @SubscribeMessage('send-public')
   async handlePublicSend(
-    @MessageBody() data: { agentId: string; message: string; visitorId: string; conversationId?: string; utmParams?: any; referrerUrl?: string; landingPageUrl?: string; regionContext?: { ip?: string; phone?: string; browserLanguage?: string; timezone?: string; userSelectedRegion?: string } },
+    @MessageBody() data: { agentId: string; message: string; visitorId: string; turnstileToken?: string; conversationId?: string; utmParams?: any; referrerUrl?: string; landingPageUrl?: string; regionContext?: { ip?: string; phone?: string; browserLanguage?: string; timezone?: string; userSelectedRegion?: string } },
     @ConnectedSocket() client: AuthenticatedSocket,
   ) {
     if (typeof data.message !== 'string' || !data.message.trim() || data.message.length > 4000) {
       return client.emit('error', { message: 'Invalid message' });
     }
+    if (
+      !this.publicPerSocket.allow(client.id) ||
+      !this.publicPerIp.allow(this.clientIp(client)) ||
+      (typeof data.visitorId === 'string' && !this.publicPerVisitor.allow(data.visitorId))
+    ) {
+      return client.emit('error', { message: 'Too many messages, slow down' });
+    }
+    // visitorId is the only credential of a public visitor: it must be a real string.
+    // (An undefined value would be dropped by TypeORM's `where` and skip the ownership check.)
+    try {
+      assertPublicVisitorId(data.visitorId);
+    } catch {
+      return client.emit('error', { message: 'Invalid visitorId' });
+    }
+    if (data.conversationId !== undefined && typeof data.conversationId !== 'string') {
+      return client.emit('error', { message: 'Invalid conversationId' });
+    }
     try {
       // Resolve the tenant server-side — never trust a client-supplied tenantId
       const agent = await this.agentRepo.findOne({ where: { id: data.agentId, isActive: true } });
       if (!agent) return client.emit('error', { message: 'Agent not found' });
+
+      // Same embed allow-list as the HTTP widget (Origin of the socket handshake).
+      if (agent.allowedDomains?.length) {
+        const host = WidgetService.hostFromOrigin(
+          (client.handshake?.headers?.origin as string) || (client.handshake?.headers?.referer as string),
+        );
+        if (!host || !WidgetService.isDomainAllowed(agent.allowedDomains, host)) {
+          return client.emit('error', { message: 'Domaine non autorisé pour cet agent' });
+        }
+      }
+      // Bot challenge when a conversation starts (each new conversation costs an LLM call).
+      if (!data.conversationId && this.turnstile.enabled) {
+        try {
+          await this.turnstile.verify(data.turnstileToken, this.clientIp(client));
+        } catch {
+          return client.emit('error', { message: 'Verification failed' });
+        }
+      }
 
       // A public client may only continue a conversation it owns
       if (data.conversationId) {

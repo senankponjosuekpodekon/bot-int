@@ -11,11 +11,14 @@ describe('GdprController', () => {
   const mockRes: any = {
     setHeader: jest.fn(),
     send: jest.fn(),
+    end: jest.fn(),
+    destroy: jest.fn(),
   };
 
   beforeEach(async () => {
     gdprService = {
-      exportTenantData: jest.fn().mockResolvedValue({ tenantId: 't-1', users: [] }),
+      streamExport: jest.fn().mockResolvedValue(undefined),
+      eraseSubject: jest.fn().mockResolvedValue({ success: true, deletedCounts: { leads: 1 } }),
       deleteTenantData: jest.fn().mockResolvedValue({ deleted: true }),
       getAuditLog: jest.fn().mockResolvedValue({ data: [], total: 0 }),
     };
@@ -28,13 +31,25 @@ describe('GdprController', () => {
     controller = module.get<GdprController>(GdprController);
   });
 
-  it('exports tenant data and sends JSON attachment', async () => {
+  it('streams the export as a JSON attachment and ends the response', async () => {
     const user = { tenantId: 't-1' };
     await controller.exportData({ user } as any, mockRes as Response);
 
-    expect(gdprService.exportTenantData).toHaveBeenCalledWith('t-1');
+    expect(gdprService.streamExport).toHaveBeenCalledWith('t-1', mockRes);
     expect(mockRes.setHeader).toHaveBeenCalledWith('Content-Type', 'application/json');
-    expect(mockRes.send).toHaveBeenCalled();
+    expect(mockRes.end).toHaveBeenCalled();
+  });
+
+  it('aborts the connection if the export fails mid-stream', async () => {
+    gdprService.streamExport.mockRejectedValueOnce(new Error('db down'));
+    await controller.exportData({ user: { tenantId: 't-1' } } as any, mockRes as Response);
+    expect(mockRes.destroy).toHaveBeenCalled();
+  });
+
+  it('erases one subject for the caller tenant only', async () => {
+    const out = await controller.eraseSubject({ user: { tenantId: 't-1', id: 'u-1' } } as any, { leadId: 'lead-1' });
+    expect(gdprService.eraseSubject).toHaveBeenCalledWith('t-1', { leadId: 'lead-1' }, 'u-1');
+    expect(out.success).toBe(true);
   });
 
   it('requires DELETE confirmation for erasure', async () => {
@@ -56,6 +71,8 @@ describe('GdprController', () => {
   it('lists audit log with defaults', async () => {
     const user = { tenantId: 't-1' };
     await controller.getAuditLog({ user } as any, 1, 20);
+    await controller.getAuditLog({ user } as any, -4 as any, 99999 as any);
+    expect(gdprService.getAuditLog).toHaveBeenLastCalledWith('t-1', 1, 200);
 
     expect(gdprService.getAuditLog).toHaveBeenCalledWith('t-1', 1, 20);
   });

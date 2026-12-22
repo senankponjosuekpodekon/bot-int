@@ -92,7 +92,7 @@ Si tu préfères éviter la base Postgres de Render :
 2. Crée une base **Upstash Redis** → copie l’URL `rediss://...`
 3. Déploie avec `render-neon.yaml` au lieu de `render.yaml`
 4. Dans Render, renseigne `DATABASE_URL` et `REDIS_URL`
-5. Pour le **premier déploiement**, ajoute temporairement `DB_SYNC=true` pour créer les tables, puis repasse-la à `false` ensuite
+5. Au **premier déploiement**, les tables sont créées automatiquement par les migrations (la migration de base est idempotente). N'utilise **pas** `DB_SYNC` : elle est ignorée en production.
 
 Le code a été mis à jour (`app.module.ts`) pour lire `DATABASE_URL` en priorité. Upstash fonctionne déjà via `REDIS_URL`.
 
@@ -100,7 +100,7 @@ Le code a été mis à jour (`app.module.ts`) pour lire `DATABASE_URL` en priori
 > ```sql
 > CREATE EXTENSION IF NOT EXISTS vector;
 > ```
-> Après le premier déploiement avec `DB_SYNC=true`, les tables seront créées et l’API pourra utiliser la similarité vectorielle.
+> Après le premier déploiement, les tables sont créées par les migrations et l’API pourra utiliser la similarité vectorielle.
 
 ## 4. Vérifier le déploiement
 
@@ -114,3 +114,21 @@ curl https://<ton-site>.vercel.app
 - `API_PORT` sur Render doit être `10000` car Render détecte le port dynamiquement via `PORT`.
 - `Dockerfile.api` lit `process.env.PORT || 3001`, donc il fonctionne à la fois en local et sur Render.
 - `CORS_ORIGINS` doit correspondre exactement au domaine Vercel (protocole inclus).
+
+## 6. Rollback
+
+- **Images GHCR** : chaque build de `dev` pousse `:latest` **et** `:sha-<commit>` (uniquement si la CI est verte). Pour revenir en arrière, redéployer le tag `sha-<commit-précédent>` plutôt que `latest`.
+- **API (VPS)** : redéployer l'image `sha-<commit-précédent>` (`docker compose pull && docker compose up -d`). **Vercel** : *Deployments* → *Promote to Production*.
+- **Migrations** : elles sont jouées au démarrage en production. Toujours les tester sur une copie de la base avant fusion ; une migration déjà appliquée se défait avec `npm run migration:revert -w apps/api` (une par une).
+- **Premier compte** : `SUPER_ADMIN_EMAIL` devient super-admin dès son inscription. Créer ce compte immédiatement après le premier déploiement.
+- **pgbouncer** : `auth_type = scram-sha-256`, avec le secret en clair dans `/tmp/userlist.txt` à l'intérieur du conteneur (généré depuis `DB_USER`/`DB_PASSWORD`, rien dans le dépôt). Après mise à jour : `docker compose up -d --force-recreate pgbouncer` puis vérifier `docker compose logs pgbouncer` et `/health` de l'API. Retour arrière : `auth_type = md5` dans `pgbouncer/pgbouncer.ini`.
+
+## 7. Cookies d'authentification
+
+Le web n'écrit plus aucun token dans `localStorage` : l'API pose deux cookies httpOnly (`stiamond_access`, `stiamond_refresh`).
+
+- Il faut que l'API et le front soient **sur le même site** (ex. `api.stiamond.net` et `agents.stiamond.net`) et définir sur l'API `AUTH_COOKIE_DOMAIN=.stiamond.net` ; `CORS_ORIGINS` doit contenir l'origine exacte du front.
+- Si l'API est sur un autre domaine (ex. une IP ou un autre site), mettre `AUTH_COOKIE_SAMESITE=none` (HTTPS obligatoire), sinon le navigateur ne renverra pas les cookies.
+- Les requêtes mutantes authentifiées par cookie doivent envoyer `X-Auth-Mode: cookie` (déjà fait par le front) ; les clients API avec `Authorization: Bearer` ne changent pas.
+- Au déploiement, les sessions existantes se migrent une fois, sans nouvelle connexion si le refresh token est encore valide.
+- Derrière un reverse proxy, garder `TRUST_PROXY` correct et transmettre `X-Forwarded-Proto: https` (cookie `Secure`).

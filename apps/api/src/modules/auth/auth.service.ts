@@ -10,7 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import { User, UserRole } from './user.entity';
 import { Tenant } from '../tenants/tenant.entity';
 import { TenantsService } from '../tenants/tenants.service';
@@ -19,6 +19,15 @@ import { LoginDto } from './dto/login.dto';
 import { RefreshToken } from './refresh-token.entity';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { SessionService } from './session.service';
+
+const normalizeEmail = (email: string): string => (email || '').trim().toLowerCase();
+
+// Hash used to burn the same CPU time when the e-mail is unknown, so response time does not reveal
+// whether an account exists.
+let dummyHash: Promise<string> | undefined;
+const getDummyHash = (): Promise<string> => (dummyHash ??= bcrypt.hash('timing-equalisation-password', 10));
+
+const sha256 = (v: string): string => createHash('sha256').update(v).digest('hex');
 
 @Injectable()
 export class AuthService implements OnModuleInit {
@@ -39,7 +48,10 @@ export class AuthService implements OnModuleInit {
   async onModuleInit() {
     const email = this.config.get<string>('SUPER_ADMIN_EMAIL');
     if (!email) return;
-    const user = await this.userRepo.findOne({ where: { email } });
+    const user = await this.userRepo
+      .createQueryBuilder('u')
+      .where('LOWER(u.email) = :email', { email: normalizeEmail(email) })
+      .getOne();
     if (user && user.role !== UserRole.SUPER_ADMIN) {
       user.role = UserRole.SUPER_ADMIN;
       await this.userRepo.save(user);
@@ -48,14 +60,15 @@ export class AuthService implements OnModuleInit {
 
   private isSuperAdminEmail(email: string): boolean {
     const configured = this.config.get<string>('SUPER_ADMIN_EMAIL');
-    return !!configured && configured.toLowerCase() === email.toLowerCase();
+    return !!configured && normalizeEmail(configured) === normalizeEmail(email);
   }
 
   async register(dto: RegisterDto) {
+    dto = { ...dto, email: normalizeEmail(dto.email) };
     const existingTenant = await this.tenantsService.findByEmail(dto.email);
     if (existingTenant) throw new ConflictException('Email already registered');
 
-    const hashedPassword = await bcrypt.hash(dto.password, 10);
+    const hashedPassword = await bcrypt.hash(dto.password, 12);
 
     // Tenant + owner user must be created atomically — an orphaned tenant with no
     // user would be an unmanageable record that still consumes a unique email.
@@ -85,11 +98,14 @@ export class AuthService implements OnModuleInit {
   }
 
   async login(dto: LoginDto) {
-    const user = await this.userRepo.findOne({ where: { email: dto.email } });
-    if (!user) throw new UnauthorizedException('Invalid credentials');
-
-    const valid = await bcrypt.compare(dto.password, user.password);
-    if (!valid) throw new UnauthorizedException('Invalid credentials');
+    const user = await this.userRepo
+      .createQueryBuilder('u')
+      .where('LOWER(u.email) = :email', { email: normalizeEmail(dto.email) })
+      .getOne();
+    // Always run one bcrypt comparison, known user or not (no timing oracle for account existence)
+    const valid = await bcrypt.compare(dto.password, user?.password ?? (await getDummyHash()));
+    if (!user || !valid) throw new UnauthorizedException('Invalid credentials');
+    if (!user.isActive) throw new UnauthorizedException('Invalid credentials');
 
     return this.issueTokens(user.id, user.tenantId);
   }
@@ -97,6 +113,14 @@ export class AuthService implements OnModuleInit {
   async refresh(dto: RefreshTokenDto) {
     const token = await this.validateRefreshToken(dto.refreshToken);
     await this.revokeToken(token);
+    // A deactivated user (or suspended tenant) must not be able to mint new access tokens
+    const user = await this.userRepo.findOne({ where: { id: token.userId } });
+    if (!user || !user.isActive) throw new ForbiddenException('Account disabled');
+    const tenantRows: Array<{ isActive: boolean }> = await this.dataSource.query(
+      `SELECT "isActive" FROM tenants WHERE id = $1`,
+      [token.tenantId],
+    );
+    if (!tenantRows.length || tenantRows[0].isActive === false) throw new ForbiddenException('Account disabled');
     return this.issueTokens(token.userId, token.tenantId);
   }
 
@@ -112,7 +136,9 @@ export class AuthService implements OnModuleInit {
     const expiresIn = this.config.get('JWT_EXPIRES_IN', '1h');
     const refreshTtlMinutes = Number(this.config.get('REFRESH_TOKEN_TTL_MINUTES', 60 * 24 * 7));
     const { tokenId, secret, token: refreshPlain } = this.generateRefreshToken();
-    const hashedToken = await bcrypt.hash(secret, 12);
+    // The secret is 384 bits of CSPRNG output: a fast SHA-256 is as safe as bcrypt here, and bcrypt(12)
+    // made /auth/refresh an expensive CPU target.
+    const hashedToken = `sha256:${sha256(secret)}`;
 
     const expiresAt = new Date(Date.now() + refreshTtlMinutes * 60 * 1000);
     await this.dataSource.transaction(async (em) => {
@@ -127,6 +153,7 @@ export class AuthService implements OnModuleInit {
       refresh_token: refreshPlain,
       userId,
       tenantId,
+      role: user?.role,
     };
   }
 
@@ -165,7 +192,15 @@ export class AuthService implements OnModuleInit {
       throw new ForbiddenException('Refresh token expired');
     }
 
-    const match = await bcrypt.compare(secret, token.hashedToken);
+    // Tokens issued before the switch to SHA-256 are still bcrypt hashes: keep accepting them.
+    let match: boolean;
+    if (token.hashedToken.startsWith('sha256:')) {
+      const a = Buffer.from(token.hashedToken.slice(7), 'hex');
+      const b = Buffer.from(sha256(secret), 'hex');
+      match = a.length === b.length && timingSafeEqual(a, b);
+    } else {
+      match = await bcrypt.compare(secret, token.hashedToken);
+    }
     if (!match) throw new ForbiddenException('Invalid refresh token');
     return token;
   }

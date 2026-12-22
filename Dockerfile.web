@@ -33,6 +33,10 @@ COPY --from=builder /app/apps/web/next.config.js ./apps/web/next.config.js
 COPY --from=builder /app/apps/web/tsconfig.json ./apps/web/tsconfig.json
 COPY --from=builder /app/apps/web/src ./apps/web/src
 
+# Run as the unprivileged "node" user (next start writes to .next/cache).
+RUN chown -R node:node /app/apps/web/.next 2>/dev/null || true
+USER node
+
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \

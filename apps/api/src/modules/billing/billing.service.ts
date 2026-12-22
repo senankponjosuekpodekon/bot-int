@@ -155,7 +155,7 @@ export class BillingService {
     switch (event.type) {
       case 'checkout.session.completed': {
         const session = event.data.object;
-        const tenantId = session.customer_email || session.metadata?.tenantId;
+        const tenantId = session.client_reference_id || session.metadata?.tenantId;
         if (!tenantId) return;
         const sub = await this.subRepo.findOne({ where: { tenantId } });
         if (sub) {
@@ -261,6 +261,51 @@ export class BillingService {
       .execute();
   }
 
+  /** Usage for the current calendar month (a stale counter from a previous month counts as 0). */
+  private effectiveUsage(sub: Subscription): number {
+    const reset = sub.meteringResetAt ? new Date(sub.meteringResetAt) : null;
+    const now = new Date();
+    const stale = !reset || reset.getUTCFullYear() !== now.getUTCFullYear() || reset.getUTCMonth() !== now.getUTCMonth();
+    return stale ? 0 : sub.conversationsThisMonth;
+  }
+
+  /**
+   * Atomically checks AND consumes one unit of quota (no check-then-increment race).
+   * Hard-limited plans use a conditional UPDATE: concurrent requests can never exceed the limit.
+   */
+  async consumeQuota(tenantId: string): Promise<{ allowed: boolean; overage?: boolean }> {
+    if (this.config.get<string>('BILLING_BYPASS_QUOTA', 'false') === 'true') return { allowed: true };
+
+    const sub = await this.getSubscription(tenantId);
+    const limits = PLAN_LIMITS[sub.plan];
+
+    if (sub.status === SubscriptionStatus.CANCELED) return { allowed: false };
+    if (sub.status === SubscriptionStatus.TRIALING && sub.trialEndsAt && new Date() > new Date(sub.trialEndsAt)) {
+      await this.subRepo.update({ tenantId }, { status: SubscriptionStatus.PAST_DUE });
+      return { allowed: false };
+    }
+
+    const overRate = limits.overagePerConversation ?? 0;
+    const hardLimit = sub.plan === PlanType.FREE || sub.status === SubscriptionStatus.FREE || overRate <= 0;
+    if (!hardLimit) {
+      await this.incrementUsage(tenantId);
+      return { allowed: true, overage: this.effectiveUsage(sub) >= limits.conversationsPerMonth };
+    }
+
+    const stale = `("meteringResetAt" IS NULL OR date_trunc('month', "meteringResetAt") < date_trunc('month', now()))`;
+    const res = await this.subRepo
+      .createQueryBuilder()
+      .update(Subscription)
+      .set({
+        meteringResetAt: () => `CASE WHEN ${stale} THEN now() ELSE "meteringResetAt" END`,
+        conversationsThisMonth: () => `CASE WHEN ${stale} THEN 1 ELSE "conversationsThisMonth" + 1 END`,
+      })
+      .where('"tenantId" = :tenantId', { tenantId })
+      .andWhere(`(${stale} OR "conversationsThisMonth" < :limit)`, { limit: limits.conversationsPerMonth })
+      .execute();
+    return { allowed: (res.affected ?? 0) > 0 };
+  }
+
   // ─── Check if tenant can send messages ───
   async checkQuota(tenantId: string): Promise<{ allowed: boolean; remaining: number; limit: number; overage?: boolean; overageRate?: number }> {
     if (this.config.get<string>('BILLING_BYPASS_QUOTA', 'false') === 'true') {
@@ -283,7 +328,7 @@ export class BillingService {
       return { allowed: false, remaining: 0, limit: 0 };
     }
 
-    const remaining = limits.conversationsPerMonth - sub.conversationsThisMonth;
+    const remaining = limits.conversationsPerMonth - this.effectiveUsage(sub);
 
     // Free plan: hard limit, no overage
     if (sub.plan === PlanType.FREE || sub.status === SubscriptionStatus.FREE) {

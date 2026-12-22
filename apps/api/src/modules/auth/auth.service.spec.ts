@@ -33,6 +33,13 @@ const createRepositoryMock = <T extends ObjectLiteral>(): RepositoryMock<T> => (
   update: jest.fn().mockResolvedValue({ affected: 1 }),
 });
 
+/** login() resolves the user through a case-insensitive query builder. */
+const stubLoginUser = (repo: RepositoryMock<User>, user: unknown) => {
+  const qb: any = { where: jest.fn().mockReturnThis(), getOne: jest.fn().mockResolvedValue(user) };
+  (repo as any).createQueryBuilder = jest.fn(() => qb);
+  return qb;
+};
+
 describe('AuthService', () => {
   let service: AuthService;
   let userRepo: RepositoryMock<User>;
@@ -41,7 +48,7 @@ describe('AuthService', () => {
   let jwtService: { sign: jest.Mock };
   let configService: { get: jest.Mock };
   let sessionService: { create: jest.Mock; remove: jest.Mock };
-  let dataSource: { transaction: jest.Mock };
+  let dataSource: { transaction: jest.Mock; query: jest.Mock };
   let tenantRepo: RepositoryMock<Tenant>;
 
   beforeEach(() => {
@@ -75,7 +82,10 @@ describe('AuthService', () => {
         return {};
       },
     };
-    dataSource = { transaction: jest.fn(async (cb: any) => cb(em)) };
+    dataSource = {
+      transaction: jest.fn(async (cb: any) => cb(em)),
+      query: jest.fn().mockResolvedValue([{ isActive: true }]), // tenants.isActive lookup in refresh()
+    };
 
     service = new AuthService(
       userRepo as unknown as Repository<User>,
@@ -131,12 +141,34 @@ describe('AuthService', () => {
   });
 
   it('throws UnauthorizedException when password is invalid', async () => {
-    userRepo.findOne?.mockResolvedValue({ id: 'user-1', tenantId: 'tenant-1', password: 'hashed' });
+    stubLoginUser(userRepo, { id: 'user-1', tenantId: 'tenant-1', password: 'hashed', isActive: true });
     ((bcrypt as any).compare as jest.Mock).mockResolvedValueOnce(false);
 
     await expect(
       service.login({ email: 'ceo@acme.io', password: 'wrong-pass' }),
     ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it('looks the user up case-insensitively with a normalised e-mail', async () => {
+    const qb = stubLoginUser(userRepo, { id: 'user-1', tenantId: 'tenant-1', password: 'hashed', isActive: true });
+    userRepo.findOne?.mockResolvedValue({ id: 'user-1', role: 'admin' });
+    (refreshRepo.save as jest.Mock).mockResolvedValue(undefined);
+    refreshRepo.create?.mockImplementation((e: any) => e);
+    await service.login({ email: '  CEO@Acme.IO ', password: 'password123' });
+    expect(qb.where).toHaveBeenCalledWith('LOWER(u.email) = :email', { email: 'ceo@acme.io' });
+  });
+
+  it('still runs a bcrypt comparison for an unknown e-mail (no timing oracle)', async () => {
+    stubLoginUser(userRepo, null);
+    const compare = (bcrypt as any).compare as jest.Mock;
+    compare.mockClear();
+    await expect(service.login({ email: 'ghost@x.io', password: 'whatever1A' })).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(compare).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a deactivated user even with the right password', async () => {
+    stubLoginUser(userRepo, { id: 'user-1', tenantId: 'tenant-1', password: 'hashed', isActive: false });
+    await expect(service.login({ email: 'ceo@acme.io', password: 'password123' })).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
   it('refreshes tokens and revokes the previous refresh token', async () => {
@@ -155,6 +187,7 @@ describe('AuthService', () => {
     } as unknown as RefreshToken;
 
     refreshRepo.findOne?.mockResolvedValue(activeToken);
+    userRepo.findOne?.mockResolvedValue({ id: 'user-1', isActive: true, role: 'admin' });
     refreshRepo.create?.mockImplementation((entity: RefreshToken) => entity);
     (refreshRepo.save as jest.Mock).mockResolvedValue(undefined);
 
@@ -173,5 +206,44 @@ describe('AuthService', () => {
     expect(refreshRepo.save).toHaveBeenCalledTimes(1);
 
     tokenSpy.mockRestore();
+  });
+
+  const activeRefreshToken = (hashedToken: string) =>
+    ({ id: 'db-id', tokenId: 'tid', hashedToken, userId: 'user-1', tenantId: 'tenant-1', expiresAt: new Date(Date.now() + 3600_000), isRevoked: false }) as unknown as RefreshToken;
+
+  it('refuses to refresh for a deactivated user', async () => {
+    refreshRepo.findOne?.mockResolvedValue(activeRefreshToken('hashed-secret'));
+    userRepo.findOne?.mockResolvedValue({ id: 'user-1', isActive: false });
+    await expect(service.refresh({ refreshToken: 'tid.secret' })).rejects.toThrow('Account disabled');
+  });
+
+  it('refuses to refresh for a suspended tenant', async () => {
+    refreshRepo.findOne?.mockResolvedValue(activeRefreshToken('hashed-secret'));
+    userRepo.findOne?.mockResolvedValue({ id: 'user-1', isActive: true });
+    dataSource.query.mockResolvedValueOnce([{ isActive: false }]);
+    await expect(service.refresh({ refreshToken: 'tid.secret' })).rejects.toThrow('Account disabled');
+  });
+
+  it('accepts a sha256-hashed refresh token and rejects a wrong secret', async () => {
+    const { createHash } = await import('crypto');
+    const hashed = 'sha256:' + createHash('sha256').update('good-secret').digest('hex');
+    refreshRepo.findOne?.mockResolvedValue(activeRefreshToken(hashed));
+    userRepo.findOne?.mockResolvedValue({ id: 'user-1', isActive: true, role: 'admin' });
+    refreshRepo.create?.mockImplementation((e: any) => e);
+    (refreshRepo.save as jest.Mock).mockResolvedValue(undefined);
+    await expect(service.refresh({ refreshToken: 'tid.good-secret' })).resolves.toBeDefined();
+    refreshRepo.findOne?.mockResolvedValue(activeRefreshToken(hashed));
+    await expect(service.refresh({ refreshToken: 'tid.bad-secret' })).rejects.toThrow('Invalid refresh token');
+  });
+
+  it('stores newly issued refresh tokens as sha256 (not bcrypt)', async () => {
+    stubLoginUser(userRepo, { id: 'user-1', tenantId: 'tenant-1', password: 'hashed', isActive: true });
+    userRepo.findOne?.mockResolvedValue({ id: 'user-1', role: 'admin' });
+    refreshRepo.create?.mockImplementation((e: any) => e);
+    (refreshRepo.save as jest.Mock).mockResolvedValue(undefined);
+    await service.login({ email: 'ceo@acme.io', password: 'password123' });
+    expect((refreshRepo.create as jest.Mock).mock.calls.at(-1)![0]).toEqual(
+      expect.objectContaining({ hashedToken: expect.stringMatching(/^sha256:[0-9a-f]{64}$/) }),
+    );
   });
 });

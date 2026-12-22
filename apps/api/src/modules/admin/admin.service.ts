@@ -1,3 +1,4 @@
+import { eraseTenantRows } from '../../common/tenant-erasure';
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In, DataSource } from 'typeorm';
@@ -195,55 +196,7 @@ export class AdminService {
     // Only a subset of entities have onDelete CASCADE to tenants. Delete
     // tenant-scoped rows explicitly, children first, inside one transaction.
     await this.dataSource.transaction(async (em) => {
-      // Child rows keyed by a tenant-owned FK (no tenantId column of their own)
-      await em.query(`DELETE FROM messages WHERE "conversationId" IN (SELECT id FROM conversations WHERE "tenantId" = $1)`, [id]);
-      await em.query(`DELETE FROM knowledge_chunks WHERE "documentId" IN (SELECT id FROM knowledge_documents WHERE "tenantId" = $1)`, [id]);
-      await em.query(`DELETE FROM lead_comments WHERE "leadId" IN (SELECT id FROM leads WHERE "tenantId" = $1)`, [id]);
-
-      // Tables with their own tenantId column
-      const tenantScoped = [
-        'conversation_analytics',
-        'flow_executions',
-        'survey_responses',
-        'pending_actions',
-        'agent_memories',
-        'agent_workflows',
-        'agent_feedback',
-        'conversations',
-        'leads',
-        'agent_leads',
-        'product_imports',
-        'product_import_sources',
-        'products',
-        'quotes',
-        'surveys',
-        'knowledge_documents',
-        'webhook_endpoints',
-        'integrations',
-        'jobs',
-        'api_keys',
-        'subscriptions',
-        'sessions',
-        'refresh_tokens',
-        'audit_logs',
-        'insights',
-        'platform_insights',
-        'chat_flows',
-        'site_configs',
-        'marketplace_installs',
-        'agents',
-        'users',
-        'businesses',
-      ];
-      for (const table of tenantScoped) {
-        try {
-          await em.query(`DELETE FROM "${table}" WHERE "tenantId" = $1`, [id]);
-        } catch (err: any) {
-          // Table may not exist yet on older schemas — surface it, don't swallow.
-          if (err?.code === '42P01') continue; // undefined_table
-          throw err;
-        }
-      }
+      await eraseTenantRows(em, id);
 
       await em.getRepository(Tenant).delete(id);
     });
@@ -271,18 +224,30 @@ export class AdminService {
     };
   }
 
+  /** Kill every refresh token / session of a user so a deactivation, password reset or role change takes effect now. */
+  private async revokeUserSessions(userId: string): Promise<void> {
+    await this.dataSource.transaction(async (em) => {
+      await em.query(`UPDATE refresh_tokens SET "isRevoked" = true, "revokedAt" = now() WHERE "userId" = $1 AND "isRevoked" = false`, [userId]);
+      await em.query(`DELETE FROM sessions WHERE "userId" = $1`, [userId]);
+    });
+  }
+
   async toggleUserActive(id: string): Promise<User> {
     const user = await this.userRepo.findOne({ where: { id } });
     if (!user) throw new NotFoundException('User not found');
     user.isActive = !user.isActive;
-    return this.userRepo.save(user);
+    const saved = await this.userRepo.save(user);
+    if (!saved.isActive) await this.revokeUserSessions(id);
+    return saved;
   }
 
   async changeUserRole(id: string, role: UserRole): Promise<User> {
     const user = await this.userRepo.findOne({ where: { id } });
     if (!user) throw new NotFoundException('User not found');
     user.role = role;
-    return this.userRepo.save(user);
+    const saved = await this.userRepo.save(user);
+    await this.revokeUserSessions(id); // old tokens carry the previous role: force a fresh login
+    return saved;
   }
 
   async createUser(data: {
@@ -295,7 +260,7 @@ export class AdminService {
     const existing = await this.userRepo.findOne({ where: { email: data.email } });
     if (existing) throw new BadRequestException('Email already in use');
 
-    const hashedPassword = await bcrypt.hash(data.password, 10);
+    const hashedPassword = await bcrypt.hash(data.password, 12);
     const user = this.userRepo.create({
       name: data.name,
       email: data.email,
@@ -309,8 +274,9 @@ export class AdminService {
   async resetUserPassword(id: string, newPassword: string): Promise<void> {
     const user = await this.userRepo.findOne({ where: { id } });
     if (!user) throw new NotFoundException('User not found');
-    user.password = await bcrypt.hash(newPassword, 10);
+    user.password = await bcrypt.hash(newPassword, 12);
     await this.userRepo.save(user);
+    await this.revokeUserSessions(id);
   }
 
   // ─── Platform-wide conversation listing ───

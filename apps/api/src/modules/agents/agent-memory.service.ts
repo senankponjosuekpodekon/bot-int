@@ -1,3 +1,5 @@
+import { Optional } from '@nestjs/common';
+import { CronLockService, CronLocked } from '../../common/cron-lock';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -17,6 +19,7 @@ export class AgentMemoryService {
     @InjectRepository(AgentMemory)
     private readonly memoryRepo: Repository<AgentMemory>,
     private readonly llmService: LLMService,
+    @Optional() private readonly cronLock?: CronLockService,
   ) {}
 
   async remember(
@@ -209,6 +212,7 @@ Allowed keys: name, email, phone, company, budget, need, problem, location, dead
   }
 
   @Cron(CronExpression.EVERY_DAY_AT_5AM)
+  @CronLocked('memory.cleanup')
   async cleanupExpiredMemories(): Promise<void> {
     const cutoffDate = new Date();
     cutoffDate.setDate(cutoffDate.getDate() - MEMORY_TTL_DAYS);

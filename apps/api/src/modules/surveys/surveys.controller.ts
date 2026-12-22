@@ -2,6 +2,8 @@ import { Request } from '@nestjs/common';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';;
 import { SurveysService } from './surveys.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard, Roles } from '../auth/guards/roles.guard';
+import { UserRole } from '../auth/user.entity';
 import { SurveyType } from './survey.entity';
 import { IsBoolean, IsEnum, IsNotEmpty, IsObject, IsOptional, IsString, IsArray } from 'class-validator';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
@@ -38,12 +40,14 @@ class SubmitSurveyDto {
 
 @ApiTags('surveys')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('surveys')
 export class SurveysController {
   constructor(private readonly surveysService: SurveysService) {}
 
   @Post()
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Create a survey' })
   @ApiResponse({ status: 201, description: 'Survey created' })
   create(@Request() req, @Body() dto: CreateSurveyDto) {
@@ -65,6 +69,8 @@ export class SurveysController {
   }
 
   @Patch(':id')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Update survey by ID' })
   @ApiResponse({ status: 200, description: 'Survey updated' })
   update(@Request() req, @Param('id') id: string, @Body() dto: UpdateSurveyDto) {
@@ -72,6 +78,8 @@ export class SurveysController {
   }
 
   @Delete(':id')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Delete survey by ID' })
   @ApiResponse({ status: 200, description: 'Survey deleted' })
   delete(@Request() req, @Param('id') id: string) {
@@ -79,6 +87,8 @@ export class SurveysController {
   }
 
   @Patch(':id/toggle')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Toggle survey active state' })
   @ApiResponse({ status: 200, description: 'Survey toggled' })
   toggle(@Request() req, @Param('id') id: string) {
@@ -105,6 +115,8 @@ export class SurveysController {
   }
 
   @Post(':id/send-email')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Send survey via email' })
   @ApiResponse({ status: 200, description: 'Email sent' })
   sendEmail(

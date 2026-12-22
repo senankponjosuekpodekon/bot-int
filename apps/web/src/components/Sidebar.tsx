@@ -38,29 +38,17 @@ const adminNav = [
   { href: '/dashboard/admin', labelKey: 'nav.superAdmin', icon: Crown },
 ];
 
-function jwtRole(token: string | null): string | null {
-  if (!token) return null;
-  try {
-    const payload = JSON.parse(atob(token.split('.')[1]));
-    return payload?.role ?? null;
-  } catch {
-    return null;
-  }
-}
-
 export default function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
-  const { logout, refreshToken, accessToken } = useAuthStore();
+  const { logout, role } = useAuthStore();
   const { t } = useUiLocale();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const isSuperAdmin = jwtRole(accessToken) === 'super_admin';
+  const isSuperAdmin = role === 'super_admin';
 
   const handleLogout = async () => {
     try {
-      if (refreshToken) {
-        await authApi.logout(refreshToken);
-      }
+      await authApi.logout();
     } catch (error) {
       console.error('Failed to logout', error);
     } finally {

@@ -4,6 +4,8 @@ import { IsString, IsNotEmpty, IsArray, IsOptional, IsObject } from 'class-valid
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { FlowsService } from './flows.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard, Roles } from '../auth/guards/roles.guard';
+import { UserRole } from '../auth/user.entity';
 import { UpdateFlowDto } from './dto/update-flow.dto';
 import { PaginationDto } from '../../common/pagination.dto';
 
@@ -24,7 +26,7 @@ class FlowResponseDto {
 
 @ApiTags('flows')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('flows')
 export class FlowsController {
   constructor(private readonly service: FlowsService) {}
@@ -59,6 +61,8 @@ export class FlowsController {
   }
 
   @Post()
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Create a new flow' })
   @ApiResponse({ status: 201, description: 'Flow created' })
   create(@Request() req, @Body() dto: CreateFlowDto) {
@@ -66,6 +70,8 @@ export class FlowsController {
   }
 
   @Patch(':id')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Update flow by ID' })
   @ApiResponse({ status: 200, description: 'Flow updated' })
   update(@Request() req, @Param('id') id: string, @Body() dto: UpdateFlowDto) {
@@ -73,6 +79,8 @@ export class FlowsController {
   }
 
   @Delete(':id')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Delete flow by ID' })
   @ApiResponse({ status: 200, description: 'Flow deleted' })
   remove(@Request() req, @Param('id') id: string) {

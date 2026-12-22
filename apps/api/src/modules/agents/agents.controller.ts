@@ -166,6 +166,8 @@ export class AgentsController {
   // ─── Memory endpoints ───
 
   @Post('memory/remember')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Store a memory for a visitor/lead/tenant' })
   remember(@Request() req, @Body() dto: RememberDto) {
     return this.memoryService.remember(
@@ -186,6 +188,8 @@ export class AgentsController {
   }
 
   @Delete('memory/:scope/:scopeId')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Forget memories for a scope' })
   forget(@Request() req, @Param('scope') scope: MemoryScope, @Param('scopeId') scopeId: string, @Query('key') key?: string) {
     return this.memoryService.forget(req.user.tenantId, scope, scopeId, key);
@@ -202,6 +206,8 @@ export class AgentsController {
   // ─── Pending actions approve/reject ───
 
   @Post('pending-actions/:id/approve')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Approve a pending action' })
   async approvePendingAction(@Request() req, @Param('id') id: string) {
     const action = await this.pendingActionService.findById(id, req.user.tenantId);
@@ -212,6 +218,8 @@ export class AgentsController {
   }
 
   @Post('pending-actions/:id/reject')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Reject a pending action' })
   async rejectPendingAction(@Request() req, @Param('id') id: string) {
     const action = await this.pendingActionService.findById(id, req.user.tenantId);
@@ -224,6 +232,8 @@ export class AgentsController {
   // ─── Workflow endpoints ───
 
   @Post('workflows')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Create a workflow' })
   createWorkflow(@Request() req, @Body() dto: CreateWorkflowDto) {
     return this.workflowService.create(req.user.tenantId, dto);
@@ -236,18 +246,24 @@ export class AgentsController {
   }
 
   @Patch('workflows/:id')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Update workflow' })
   updateWorkflow(@Request() req, @Param('id') id: string, @Body() dto: Partial<CreateWorkflowDto>) {
     return this.workflowService.update(id, req.user.tenantId, dto);
   }
 
   @Delete('workflows/:id')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Delete workflow' })
   deleteWorkflow(@Request() req, @Param('id') id: string) {
     return this.workflowService.delete(id, req.user.tenantId);
   }
 
   @Post('workflows/:id/execute')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
   @ApiOperation({ summary: 'Execute a workflow' })
   executeWorkflow(@Request() req, @Param('id') id: string, @Body() dto: ExecuteWorkflowDto) {
     return this.workflowService.execute(id, {

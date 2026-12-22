@@ -11,6 +11,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { User, UserRole } from '../auth/user.entity';
+import { ACCESS_COOKIE, readCookie } from '../auth/auth-cookies';
 
 @Injectable()
 export class SuperAdminGuard implements CanActivate {
@@ -24,16 +25,18 @@ export class SuperAdminGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>();
     const authHeader = request.headers['authorization'];
+    const token = authHeader?.startsWith('Bearer ')
+      ? authHeader.split(' ')[1]
+      : readCookie(request, ACCESS_COOKIE);
 
-    if (!authHeader?.startsWith('Bearer ')) {
+    if (!token) {
       throw new UnauthorizedException('Missing or invalid token');
     }
-
-    const token = authHeader.split(' ')[1];
 
     try {
       const payload = this.jwtService.verify(token, {
         secret: this.config.get('JWT_SECRET'),
+        algorithms: ['HS256'],
       });
 
       const user = await this.userRepo.findOne({ where: { id: payload.sub } });

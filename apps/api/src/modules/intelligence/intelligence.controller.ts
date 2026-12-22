@@ -2,8 +2,10 @@ import { Request } from '@nestjs/common';
 import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';;
 import { IntelligenceService } from './intelligence.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard, Roles } from '../auth/guards/roles.guard';
+import { UserRole } from '../auth/user.entity';
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('intelligence')
 export class IntelligenceController {
   constructor(private readonly service: IntelligenceService) {}
@@ -33,26 +35,31 @@ export class IntelligenceController {
   }
 
   @Post('auto-adjust-scoring')
+  @Roles(UserRole.SUPER_ADMIN) // cross-tenant: loops over every tenant
   autoAdjustScoring() {
     return this.service.autoAdjustLeadScoring();
   }
 
   @Post('auto-optimize-prompts')
+  @Roles(UserRole.SUPER_ADMIN) // cross-tenant: loops over every tenant
   autoOptimizePrompts() {
     return this.service.autoOptimizePrompts();
   }
 
   @Post('auto-enrich-unanswered')
+  @Roles(UserRole.SUPER_ADMIN) // cross-tenant: loops over every tenant
   autoEnrichUnanswered() {
     return this.service.autoEnrichUnansweredKnowledge();
   }
 
   @Get('platform/dashboard')
+  @Roles(UserRole.SUPER_ADMIN) // cross-tenant: loops over every tenant
   platformDashboard() {
     return this.service.getPlatformDashboard();
   }
 
   @Get('platform/recommendations')
+  @Roles(UserRole.SUPER_ADMIN) // cross-tenant: loops over every tenant
   platformRecommendations() {
     return this.service.getPlatformRecommendations();
   }

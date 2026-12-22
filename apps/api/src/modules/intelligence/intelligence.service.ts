@@ -1,3 +1,5 @@
+import { Optional } from '@nestjs/common';
+import { CronLockService, CronLocked } from '../../common/cron-lock';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In } from 'typeorm';
@@ -35,6 +37,7 @@ export class IntelligenceService {
     private readonly knowledgeService: KnowledgeService,
     private readonly agentsService: AgentsService,
     private readonly leadsService: LeadsService,
+    @Optional() private readonly cronLock?: CronLockService,
   ) {}
 
   async recordConversation(
@@ -133,6 +136,7 @@ export class IntelligenceService {
   }
 
   @Cron(CronExpression.EVERY_HOUR)
+  @CronLocked('intel.hourly')
   async analyzeHourly(): Promise<void> {
     this.logger.log('Running hourly intelligence analysis...');
     try {
@@ -144,6 +148,7 @@ export class IntelligenceService {
   }
 
   @Cron(CronExpression.EVERY_DAY_AT_3AM)
+  @CronLocked('intel.scoring')
   async analyzeDaily(): Promise<void> {
     this.logger.log('Running daily intelligence analysis...');
     try {
@@ -462,6 +467,7 @@ export class IntelligenceService {
   }
 
   @Cron(CronExpression.EVERY_DAY_AT_4AM)
+  @CronLocked('intel.prompts')
   async analyzePlatformPatterns(): Promise<void> {
     this.logger.log('Running platform-level anonymous analysis...');
     try {

@@ -35,10 +35,12 @@ import { ChatGuardService } from './chat-guard.service';
 import { ConversationQueryService } from './conversation-query.service';
 import { OperatorService } from './operator.service';
 import { FeedbackService } from './feedback.service';
+import { TurnstileService } from '../../common/turnstile.service';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Conversation, Message, AgentFeedback, Agent]), forwardRef(() => AgentsModule), forwardRef(() => LeadsModule), forwardRef(() => KnowledgeModule), forwardRef(() => ProductsModule), forwardRef(() => IntegrationsModule), forwardRef(() => FlowsModule), forwardRef(() => IntelligenceModule), forwardRef(() => BillingModule), forwardRef(() => RegionsModule), forwardRef(() => WebhooksModule), forwardRef(() => BusinessModule)],
   providers: [
+    TurnstileService,
     OpenAIProvider,
     {
       provide: LLM_PROVIDER,

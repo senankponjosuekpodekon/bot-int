@@ -46,7 +46,7 @@ services:
       POOL_MODE: transaction
       MAX_CLIENT_CONN: 1000
       DEFAULT_POOL_SIZE: 25
-      AUTH_TYPE: md5
+      AUTH_TYPE: scram-sha-256
       # userlist.txt is generated at container start from env — no secrets in the repo.
       PGBOUNCER_USER: ${DB_USER:?Set DB_USER in .env}
       PGBOUNCER_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
@@ -82,6 +82,7 @@ services:
       REDIS_URL: redis://redis:6379
       OLLAMA_URL: http://host.docker.internal:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+      # Set RAG_URL=http://rag:8000 and RAG_INTERNAL_TOKEN in .env to use the rag profile.
     ports:
       - '127.0.0.1:3001:3001'
     healthcheck:
@@ -89,6 +90,29 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+
+  # Optional RAG microservice (docker compose --profile rag up). Internal network only: NO published
+  # port, so it is reachable solely by the api container, and every call must carry X-Internal-Token.
+  rag:
+    profiles: ['rag']
+    build:
+      context: apps/rag
+    container_name: stiamond_rag
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      # Direct to Postgres (not PgBouncer): the service also sets statement_cache_size=0 if you point it there.
+      DATABASE_URL: postgresql://${DB_USER}:${DB_PASSWORD}@postgres:5432/${DB_NAME:-stiamond_agent}
+      # No `:?` here: Compose interpolates the whole file before applying --profile filters, so a
+      # required-but-unset token would break even `docker compose up postgres`. Empty is safe: the
+      # service fails closed (503 on every request) until a token is configured.
+      RAG_INTERNAL_TOKEN: ${RAG_INTERNAL_TOKEN:-}
+    expose:
+      - '8000'
 
   web:
     build:

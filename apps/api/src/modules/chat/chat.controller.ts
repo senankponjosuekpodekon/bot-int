@@ -8,6 +8,8 @@ import { randomUUID } from 'crypto';
 import { ChatService } from './chat.service';
 import { ChatEventsService } from './chat-events.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard, Roles } from '../auth/guards/roles.guard';
+import { UserRole } from '../auth/user.entity';
 import { IsBoolean, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
@@ -46,7 +48,7 @@ class SendMessageDto {
 
 @ApiTags('chat')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('chat')
 export class ChatController {
   constructor(
@@ -55,6 +57,8 @@ export class ChatController {
   ) {}
 
   @Post('send')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.OPERATOR)
   @ApiOperation({ summary: 'Send a message to an agent' })
   @ApiResponse({ status: 200, description: 'AI reply with conversation + lead info' })
   send(@Request() req, @Body() dto: SendMessageDto) {
@@ -81,6 +85,8 @@ export class ChatController {
   }
 
   @Post('operator/:conversationId/take')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.OPERATOR)
   @ApiOperation({ summary: 'Operator takes over a conversation' })
   @ApiResponse({ status: 200, description: 'Conversation status set to open' })
   takeConversation(@Request() req, @Param('conversationId') id: string) {
@@ -116,6 +122,8 @@ export class ChatController {
   }
 
   @Patch(':conversationId/lead')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.OPERATOR)
   @ApiOperation({ summary: 'Attach a lead to a conversation' })
   @ApiResponse({ status: 200, description: 'Lead attached' })
   attachLead(
@@ -127,6 +135,8 @@ export class ChatController {
   }
 
   @Patch(':conversationId/status')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.OPERATOR)
   @ApiOperation({ summary: 'Update conversation status' })
   @ApiResponse({ status: 200, description: 'Status updated' })
   updateStatus(
@@ -138,6 +148,8 @@ export class ChatController {
   }
 
   @Post('upload')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.OPERATOR)
   @ApiOperation({ summary: 'Upload a file attachment' })
   @ApiResponse({ status: 200, description: 'File uploaded' })
   @UseInterceptors(FileInterceptor('file', {
@@ -177,6 +189,8 @@ export class ChatController {
   }
 
   @Post('feedback')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.OPERATOR)
   @ApiOperation({ summary: 'Create feedback correction for an agent reply' })
   @ApiResponse({ status: 201, description: 'Feedback created' })
   createFeedback(
@@ -201,6 +215,8 @@ export class ChatController {
   }
 
   @Delete('feedback/:id')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.OPERATOR)
   @ApiOperation({ summary: 'Delete feedback by ID' })
   @ApiResponse({ status: 200, description: 'Feedback deleted' })
   deleteFeedback(@Request() req, @Param('id') id: string) {
@@ -208,6 +224,8 @@ export class ChatController {
   }
 
   @Post(':id/take')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.OPERATOR)
   @ApiOperation({ summary: 'Operator takes over a conversation' })
   @ApiResponse({ status: 200, description: 'Conversation status set to handed off' })
   take(@Request() req, @Param('id') id: string) {
@@ -215,6 +233,8 @@ export class ChatController {
   }
 
   @Post(':id/release')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.OPERATOR)
   @ApiOperation({ summary: 'Operator hands the conversation back to the AI' })
   @ApiResponse({ status: 200, description: 'Conversation status set to open' })
   release(@Request() req, @Param('id') id: string) {
@@ -222,6 +242,8 @@ export class ChatController {
   }
 
   @Post(':id/operator')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.OPERATOR)
   @ApiOperation({ summary: 'Post a human operator reply to a conversation' })
   @ApiResponse({ status: 201, description: 'Operator reply saved' })
   operatorReply(
@@ -233,6 +255,8 @@ export class ChatController {
   }
 
   @Post(':id/suggest')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.OPERATOR)
   @ApiOperation({ summary: 'Suggest an AI reply for the operator' })
   @ApiResponse({ status: 200, description: 'AI suggestion' })
   suggestReply(@Request() req, @Param('id') id: string) {
@@ -268,6 +292,8 @@ export class ChatController {
   }
 
   @Post(':id/typing')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.OPERATOR)
   @ApiOperation({ summary: 'Emit operator typing event' })
   @ApiResponse({ status: 200, description: 'Typing event emitted' })
   operatorTyping(
@@ -280,6 +306,8 @@ export class ChatController {
   }
 
   @Post('stream')
+
+  @Roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.OPERATOR)
   @ApiOperation({ summary: 'Send a message and stream the reply as SSE' })
   @ApiResponse({ status: 200, description: 'Server-sent events with reply chunks' })
   async stream(

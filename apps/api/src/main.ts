@@ -8,6 +8,7 @@ import { DataSource } from 'typeorm';
 import { AppModule } from './app.module';
 import { GlobalExceptionFilter } from './common/global-exception.filter';
 import { initSentry } from './common/sentry';
+import { csrfGuard } from './modules/auth/auth-cookies';
 
 async function bootstrap() {
   initSentry();
@@ -20,7 +21,10 @@ async function bootstrap() {
   // required for per-IP rate limiting to work correctly.
   const trustProxy = config.get<string>('TRUST_PROXY', '1');
   if (trustProxy !== 'false' && trustProxy !== '0') {
-    app.getHttpAdapter().getInstance().set('trust proxy', trustProxy === 'true' ? 1 : trustProxy);
+    // Express treats a *string* as a list of trusted IPs and a *number* as a hop count: '1' must become 1,
+    // otherwise req.ip stays the proxy address and every per-IP rate limit collapses into one bucket.
+    const hops = /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy === 'true' ? 1 : trustProxy;
+    app.getHttpAdapter().getInstance().set('trust proxy', hops);
   }
 
   const databaseUrl = config.get<string>('DATABASE_URL');
@@ -88,6 +92,9 @@ async function bootstrap() {
       });
     }
   }));
+
+  // Cookie-authenticated mutations must carry the X-Auth-Mode header (CSRF defence).
+  app.use(csrfGuard);
 
   // Security: Global validation pipe
   app.useGlobalPipes(new ValidationPipe({

@@ -1,42 +1,60 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
-type AuthCredentials = {
-  accessToken: string;
-  refreshToken: string;
+/**
+ * Session state. The JWTs live in httpOnly cookies set by the API: they are never readable by JavaScript
+ * (so an XSS cannot exfiltrate them) and are not stored here. Only non-sensitive identity is kept.
+ */
+type AuthIdentity = {
   userId: string;
   tenantId: string;
+  role?: string | null;
 };
 
 interface AuthState {
-  accessToken: string | null;
-  refreshToken: string | null;
   userId: string | null;
   tenantId: string | null;
-  setAuth: (_: AuthCredentials) => void;
+  role: string | null;
+  setAuth: (_: AuthIdentity) => void;
   logout: () => void;
   isAuthenticated: () => boolean;
 }
 
+const clearLegacyTokens = () => {
+  try {
+    localStorage.removeItem('access_token');
+    localStorage.removeItem('refresh_token');
+  } catch {
+    // storage unavailable
+  }
+};
+
 export const useAuthStore = create<AuthState>()(
   persist(
     (set, get) => ({
-      accessToken: null,
-      refreshToken: null,
       userId: null,
       tenantId: null,
-      setAuth: ({ accessToken, refreshToken, userId, tenantId }: AuthCredentials) => {
-        localStorage.setItem('access_token', accessToken);
-        localStorage.setItem('refresh_token', refreshToken);
-        set({ accessToken, refreshToken, userId, tenantId });
+      role: null,
+      setAuth: ({ userId, tenantId, role }: AuthIdentity) => {
+        clearLegacyTokens();
+        set({ userId, tenantId, role: role ?? null });
       },
       logout: () => {
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('refresh_token');
-        set({ accessToken: null, refreshToken: null, userId: null, tenantId: null });
+        clearLegacyTokens();
+        set({ userId: null, tenantId: null, role: null });
       },
-      isAuthenticated: () => !!get().accessToken,
+      isAuthenticated: () => !!get().userId,
     }),
-    { name: 'auth-storage' },
+    {
+      name: 'auth-storage',
+      version: 2,
+      // v1 persisted accessToken/refreshToken: drop them (they are migrated once in lib/api.ts).
+      partialize: (s) => ({ userId: s.userId, tenantId: s.tenantId, role: s.role }),
+      migrate: (persisted: any) => ({
+        userId: persisted?.userId ?? null,
+        tenantId: persisted?.tenantId ?? null,
+        role: null,
+      }),
+    },
   ),
 );
