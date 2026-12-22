@@ -40,3 +40,7 @@ audit-report.json
 bot_int_test-*.txt
 products_export*.csv
 apps/api/uploads/
+
+# Python
+__pycache__/
+*.pyc
