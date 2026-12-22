@@ -47,8 +47,8 @@ describe('GdprController', () => {
   });
 
   it('erases one subject for the caller tenant only', async () => {
-    const out = await controller.eraseSubject({ user: { tenantId: 't-1', id: 'u-1' } } as any, 'lead-1', undefined, undefined);
-    expect(gdprService.eraseSubject).toHaveBeenCalledWith('t-1', { leadId: 'lead-1', visitorId: undefined, email: undefined }, 'u-1');
+    const out = await controller.eraseSubject({ user: { tenantId: 't-1', id: 'u-1' } } as any, { leadId: 'lead-1' });
+    expect(gdprService.eraseSubject).toHaveBeenCalledWith('t-1', { leadId: 'lead-1' }, 'u-1');
     expect(out.success).toBe(true);
   });
 

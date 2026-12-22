@@ -1,5 +1,5 @@
 import { Request } from '@nestjs/common';
-import { Controller, Get, Delete, UseGuards, Res, Query } from '@nestjs/common';;
+import { Controller, Get, Delete, UseGuards, Res, Query, Body } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Roles, RolesGuard } from '../auth/guards/roles.guard';
@@ -35,13 +35,13 @@ export class GdprController {
   @Delete('subject')
   @Roles(UserRole.ADMIN)
   @ApiOperation({ summary: 'Erase everything held about one person: lead, visitor or e-mail (GDPR Article 17)' })
+  // Identifiers travel in the body, never the query string: the request logging middleware records
+  // full URLs, and an e-mail in the URL would leak the very PII this endpoint erases into the logs.
   async eraseSubject(
     @Request() req,
-    @Query('leadId') leadId?: string,
-    @Query('visitorId') visitorId?: string,
-    @Query('email') email?: string,
+    @Body() body: { leadId?: string; visitorId?: string; email?: string },
   ) {
-    return this.gdprService.eraseSubject(req.user.tenantId, { leadId, visitorId, email }, req.user.id);
+    return this.gdprService.eraseSubject(req.user.tenantId, body ?? {}, req.user.id);
   }
 
   @Delete('delete')
