@@ -104,8 +104,15 @@ async function tunnel(client: Socket, target: Target, head: Buffer, firstRespons
     client.destroy();
   };
   client.once('error', () => upstream?.destroy());
+  client.once('close', () => upstream?.destroy());
 
   connectUpstream(target.port, ips, (connected) => {
+    // The browser may have hung up while we were dialing: piping into a dead client would leave
+    // the upstream open and idle forever (its inactivity timeout is cleared on connect).
+    if (client.destroyed) {
+      connected.destroy();
+      return;
+    }
     upstream = connected;
     upstream.once('error', fail);
     if (firstResponse) client.write(firstResponse);
@@ -188,7 +195,12 @@ async function tunnelHttp(client: Socket, target: Target, start: Buffer): Promis
     client.destroy();
   };
   client.once('error', () => upstream?.destroy());
+  client.once('close', () => upstream?.destroy());
   connectUpstream(target.port, ips, (connected) => {
+    if (client.destroyed) {
+      connected.destroy();
+      return;
+    }
     upstream = connected;
     upstream.once('error', fail);
     upstream.write(start);
