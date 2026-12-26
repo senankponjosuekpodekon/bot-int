@@ -98,6 +98,9 @@ function readHeaders(client: Socket, handle: (headerBlock: Buffer, rest: Buffer)
     const end = buf.indexOf('\r\n\r\n');
     if (end >= 0) {
       client.removeListener('data', onData);
+      // The socket is in flowing mode from our 'data' listener: without a reader every body byte
+      // arriving before piping starts is silently dropped. Pausing holds them; pipe() resumes.
+      client.pause();
       handle(buf.subarray(0, end + 4), buf.subarray(end + 4));
     } else if (buf.length > MAX_HEADER_BYTES) {
       client.removeListener('data', onData);
