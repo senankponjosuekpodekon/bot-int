@@ -10,6 +10,7 @@ import * as mammoth from 'mammoth';
 import * as cheerio from 'cheerio';
 import axios from 'axios';
 import puppeteer, { Browser, Page } from 'puppeteer';
+import { getEgressProxyPort } from '../../common/egress-proxy';
 import { assertPublicHttpUrl, assertHostResolvesPublic, isPrivateHostname } from '../../common/ssrf-guard';
 import { safeHttp } from '../../common/safe-http';
 
@@ -308,7 +309,14 @@ export class KnowledgeService implements OnModuleInit {
     try {
       browser = await puppeteer.launch({
         headless: true,
-        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+        args: [
+          '--no-sandbox',
+          '--disable-setuid-sandbox',
+          '--disable-dev-shm-usage',
+          // All browser egress goes through the loopback filtering proxy, which connects to the very
+          // IP it validated — Chromium cannot be DNS-rebound onto a private address.
+          `--proxy-server=127.0.0.1:${await getEgressProxyPort()}`,
+        ],
       });
       const page = await browser.newPage();
       await this.guardPage(page);
@@ -378,7 +386,14 @@ export class KnowledgeService implements OnModuleInit {
     try {
       browser = await puppeteer.launch({
         headless: true,
-        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+        args: [
+          '--no-sandbox',
+          '--disable-setuid-sandbox',
+          '--disable-dev-shm-usage',
+          // All browser egress goes through the loopback filtering proxy, which connects to the very
+          // IP it validated — Chromium cannot be DNS-rebound onto a private address.
+          `--proxy-server=127.0.0.1:${await getEgressProxyPort()}`,
+        ],
       });
     } catch (err: any) {
       this.logger.warn('Puppeteer failed to launch, falling back to axios', err?.message);
