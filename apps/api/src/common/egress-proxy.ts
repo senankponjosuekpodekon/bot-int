@@ -133,8 +133,9 @@ export function createEgressProxy(): Server {
       } catch {
         return refuse(client, '400 Bad Request');
       }
+      // Function replacer: a URL containing `$&` or other $-patterns must not be expanded
       const rewritten = Buffer.from(
-        headerBlock.toString('latin1').replace(firstLine, `${m[1].toUpperCase()} ${path} HTTP/1.1`),
+        headerBlock.toString('latin1').replace(firstLine, () => `${m[1].toUpperCase()} ${path} HTTP/1.1`),
         'latin1',
       );
       // The rewritten header block is the first thing the upstream receives, then the rest of the body bytes
