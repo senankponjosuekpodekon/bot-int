@@ -132,10 +132,12 @@ export class AuthService implements OnModuleInit {
 
   private async issueTokens(userId: string, tenantId: string) {
     const user = await this.userRepo.findOne({ where: { id: userId } });
-    const payload = { sub: userId, tenantId, role: user?.role };
     const expiresIn = this.config.get('JWT_EXPIRES_IN', '1h');
     const refreshTtlMinutes = Number(this.config.get('REFRESH_TOKEN_TTL_MINUTES', 60 * 24 * 7));
     const { tokenId, secret, token: refreshPlain } = this.generateRefreshToken();
+    // `sid` binds the access token to the session row created with the refresh token below:
+    // revoking the session (logout, rotation, user action) invalidates the access token too.
+    const payload = { sub: userId, tenantId, role: user?.role, sid: tokenId };
     // The secret is 384 bits of CSPRNG output: a fast SHA-256 is as safe as bcrypt here, and bcrypt(12)
     // made /auth/refresh an expensive CPU target.
     const hashedToken = `sha256:${sha256(secret)}`;

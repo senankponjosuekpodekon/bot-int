@@ -44,6 +44,16 @@ export class SuperAdminGuard implements CanActivate {
         throw new UnauthorizedException('User not found or inactive');
       }
 
+      // Same session binding as JwtStrategy: platform administration must not stay reachable
+      // with a token whose session was revoked. Legacy tokens without `sid` expire within 1h.
+      if (payload.sid) {
+        const rows = await this.userRepo.manager.query(
+          `SELECT 1 AS ok FROM sessions WHERE "tokenId" = $1 AND "userId" = $2 AND "expiresAt" > now() LIMIT 1`,
+          [payload.sid, user.id],
+        );
+        if (!rows.length) throw new UnauthorizedException('Session revoked');
+      }
+
       if (user.role !== UserRole.SUPER_ADMIN) {
         throw new ForbiddenException('Super admin access required');
       }
