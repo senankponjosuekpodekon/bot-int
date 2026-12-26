@@ -57,14 +57,22 @@ async function validatedAddresses(host: string): Promise<string[]> {
   return [...new Set(addresses.map((a) => a.address))];
 }
 
-/** Connect to the first reachable candidate; error only when every validated address fails. */
-function connectUpstream(upstream: Socket, port: number, ips: string[], onConnect: () => void, onFail: () => void): void {
+/** Connect to the first reachable candidate, with a FRESH socket per attempt (a socket that
+ * failed to connect is dead — reissuing connect() on it either throws or never fires, and the
+ * listeners of every failed attempt would each start the forwarding twice). */
+function connectUpstream(port: number, ips: string[], onConnect: (upstream: Socket) => void, onFail: () => void): void {
   const tryNext = (idx: number) => {
     if (idx >= ips.length) return onFail();
+    const upstream = new Socket();
+    upstream.setTimeout(30_000, () => {
+      upstream.destroy();
+      tryNext(idx + 1);
+    });
     upstream.once('error', () => tryNext(idx + 1));
     upstream.connect(port, ips[idx], () => {
       upstream.removeAllListeners('error');
-      onConnect();
+      upstream.setTimeout(0);
+      onConnect(upstream);
     });
   };
   tryNext(0);
@@ -90,19 +98,15 @@ async function tunnel(client: Socket, target: Target, head: Buffer, firstRespons
     return refuse(client, '403 Forbidden');
   }
 
-  const upstream = new Socket();
+  let upstream: Socket | null = null;
   const fail = () => {
-    upstream.destroy();
+    upstream?.destroy();
     client.destroy();
   };
-  upstream.setTimeout(30_000, () => {
-    upstream.destroy();
-    client.destroy();
-  });
-  client.once('error', () => upstream.destroy());
+  client.once('error', () => upstream?.destroy());
 
-  connectUpstream(upstream, target.port, ips, () => {
-    upstream.setTimeout(0);
+  connectUpstream(target.port, ips, (connected) => {
+    upstream = connected;
     upstream.once('error', fail);
     if (firstResponse) client.write(firstResponse);
     if (head.length) upstream.write(head);
@@ -178,18 +182,14 @@ async function tunnelHttp(client: Socket, target: Target, start: Buffer): Promis
     logger.warn(`Egress blocked: ${target.host}:${target.port} (${err?.message})`);
     return refuse(client, '403 Forbidden');
   }
-  const upstream = new Socket();
+  let upstream: Socket | null = null;
   const fail = () => {
-    upstream.destroy();
+    upstream?.destroy();
     client.destroy();
   };
-  upstream.setTimeout(30_000, () => {
-    upstream.destroy();
-    client.destroy();
-  });
-  client.once('error', () => upstream.destroy());
-  connectUpstream(upstream, target.port, ips, () => {
-    upstream.setTimeout(0);
+  client.once('error', () => upstream?.destroy());
+  connectUpstream(target.port, ips, (connected) => {
+    upstream = connected;
     upstream.once('error', fail);
     upstream.write(start);
     client.pipe(upstream).pipe(client);
