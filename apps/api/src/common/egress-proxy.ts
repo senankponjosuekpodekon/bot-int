@@ -42,17 +42,32 @@ function parseTarget(raw: string): Target | null {
  * the returned IP is the one the proxy connects to, so DNS rebinding cannot redirect the connection
  * after validation. Literal IPs skip DNS entirely, which is why isPrivateHostname is checked first.
  */
-async function validatedAddress(host: string): Promise<string> {
+async function validatedAddresses(host: string): Promise<string[]> {
   if (!host || isPrivateHostname(host)) throw new Error('private/internal host');
   if (isIP(host)) {
     if (isPrivateIp(host)) throw new Error('private/internal address');
-    return host;
+    return [host];
   }
   const addresses = await dns.lookup(host, { all: true });
   if (!addresses.length || addresses.some((a) => isPrivateIp(a.address))) {
     throw new Error('resolves to a private/internal address');
   }
-  return addresses[0].address;
+  // Every validated address is a connect candidate: the first one being unreachable must not
+  // fail the request when a later address works.
+  return [...new Set(addresses.map((a) => a.address))];
+}
+
+/** Connect to the first reachable candidate; error only when every validated address fails. */
+function connectUpstream(upstream: Socket, port: number, ips: string[], onConnect: () => void, onFail: () => void): void {
+  const tryNext = (idx: number) => {
+    if (idx >= ips.length) return onFail();
+    upstream.once('error', () => tryNext(idx + 1));
+    upstream.connect(port, ips[idx], () => {
+      upstream.removeAllListeners('error');
+      onConnect();
+    });
+  };
+  tryNext(0);
 }
 
 function refuse(client: Socket, statusLine: string) {
@@ -64,30 +79,35 @@ function refuse(client: Socket, statusLine: string) {
 }
 
 async function tunnel(client: Socket, target: Target, head: Buffer, firstResponse: string): Promise<void> {
-  let ip: string;
+  if (!Number.isInteger(target.port) || target.port <= 0 || target.port > 65535) {
+    return refuse(client, '400 Bad Request');
+  }
+  let ips: string[];
   try {
-    ip = await validatedAddress(target.host);
+    ips = await validatedAddresses(target.host);
   } catch (err: any) {
     logger.warn(`Egress blocked: ${target.host}:${target.port} (${err?.message})`);
     return refuse(client, '403 Forbidden');
   }
-  if (target.port <= 0 || target.port > 65535) return refuse(client, '403 Forbidden');
 
   const upstream = new Socket();
   const fail = () => {
     upstream.destroy();
     client.destroy();
   };
-  upstream.setTimeout(30_000, fail);
-  upstream.once('error', fail);
+  upstream.setTimeout(30_000, () => {
+    upstream.destroy();
+    client.destroy();
+  });
   client.once('error', () => upstream.destroy());
 
-  upstream.connect(target.port, ip, () => {
+  connectUpstream(upstream, target.port, ips, () => {
     upstream.setTimeout(0);
+    upstream.once('error', fail);
     if (firstResponse) client.write(firstResponse);
     if (head.length) upstream.write(head);
     client.pipe(upstream).pipe(client);
-  });
+  }, fail);
 }
 
 /** Read until end-of-headers or cap; hands the parse to `handle`. */
@@ -148,9 +168,12 @@ export function createEgressProxy(): Server {
 }
 
 async function tunnelHttp(client: Socket, target: Target, start: Buffer): Promise<void> {
-  let ip: string;
+  if (!Number.isInteger(target.port) || target.port <= 0 || target.port > 65535) {
+    return refuse(client, '400 Bad Request');
+  }
+  let ips: string[];
   try {
-    ip = await validatedAddress(target.host);
+    ips = await validatedAddresses(target.host);
   } catch (err: any) {
     logger.warn(`Egress blocked: ${target.host}:${target.port} (${err?.message})`);
     return refuse(client, '403 Forbidden');
@@ -160,14 +183,17 @@ async function tunnelHttp(client: Socket, target: Target, start: Buffer): Promis
     upstream.destroy();
     client.destroy();
   };
-  upstream.setTimeout(30_000, fail);
-  upstream.once('error', fail);
+  upstream.setTimeout(30_000, () => {
+    upstream.destroy();
+    client.destroy();
+  });
   client.once('error', () => upstream.destroy());
-  upstream.connect(target.port, ip, () => {
+  connectUpstream(upstream, target.port, ips, () => {
     upstream.setTimeout(0);
+    upstream.once('error', fail);
     upstream.write(start);
     client.pipe(upstream).pipe(client);
-  });
+  }, fail);
 }
 
 let sharedPort: Promise<number> | null = null;
